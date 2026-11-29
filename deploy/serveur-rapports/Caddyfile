@@ -1,0 +1,14 @@
+# Adresse publique du dépôt (sous-domaine à créer chez l'hébergeur du nom de domaine, vers l'IP de la box).
+rapports.exemple.fr {
+	# Seules les deux adresses utiles sont transmises ; le reste répond 404.
+	@depot path /depot /sante
+	handle @depot {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy depot:8088
+	}
+	handle {
+		respond "introuvable" 404
+	}
+}

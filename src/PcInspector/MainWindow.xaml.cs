@@ -88,6 +88,8 @@ public partial class MainWindow : Window
         PortableText.Visibility = AppPaths.IsPortable ? Visibility.Visible : Visibility.Collapsed;
         Loaded += async (_, _) =>
         {
+            // Rapports pas encore partis (clé utilisée sans Internet) : nouvel essai à chaque lancement.
+            _ = ReportUpload.SendPendingAsync();
             if (await Updater.CheckAsync() is not { } update) return;
             _updateUrl = update.Url;
             UpdateText.Text = $"Nouvelle version {update.Tag} : télécharger";
@@ -397,6 +399,12 @@ public partial class MainWindow : Window
                 try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{saved.Path}\"") { UseShellExecute = true }); }
                 catch (Exception) { }
             }
+
+            // Copie au serveur JVTECH (si envoi.ini est réglé) : le rapport n'est plus perdu avec la clé.
+            if (await ReportUpload.SendPendingAsync() is { } sent)
+                ShowStatus(sent.Pending == 0 && sent.Error is null
+                    ? $"Rapport {saved.ReportId} envoyé au serveur JVTECH."
+                    : $"Rapport {saved.ReportId} gardé en attente d'envoi ({sent.Error ?? "serveur injoignable"}) : nouvel essai au prochain lancement.");
         }
         catch (Exception ex)
         {

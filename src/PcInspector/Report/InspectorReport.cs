@@ -102,7 +102,7 @@ public static class InspectorReport
     }
 
     /// <summary>Résultat de l'enregistrement : chemin du fichier (null si rien n'a pu être écrit) et ce qui a échoué.</summary>
-    public sealed record Saved(string? Path, string? HtmlPath, IReadOnlyList<string> Problems);
+    public sealed record Saved(string? Path, string? HtmlPath, IReadOnlyList<string> Problems, string ReportId = "");
 
     /// <summary>
     /// Enregistre le rapport : la page web d'abord, dans le premier emplacement qui accepte l'écriture, puis le PDF
@@ -111,6 +111,8 @@ public static class InspectorReport
     public static Saved Save(ReportInfo info, IReadOnlyList<InfoSection> sections, string baseName, string preferredFolder, bool pdf)
     {
         var problems = new List<string>();
+        // Numéro unique imprimé en tête du rapport et repris par le serveur JVTECH.
+        if (!ReportInfo.IsReportId(info.ReportId)) info.ReportId = ReportInfo.NewReportId(SerialForId(), info.Date);
         string html;
         try { html = ReportWriter.Html(info, sections); }
         catch (Exception ex)
@@ -130,21 +132,38 @@ public static class InspectorReport
         }
 
         string? result = htmlPath;
+        string? pdfDone = null;
         if (htmlPath is not null && pdf)
         {
             var pdfPath = Path.ChangeExtension(htmlPath, ".pdf");
             try
             {
                 PdfPrinter.FromHtml(html, pdfPath);
-                result = pdfPath;
+                result = pdfDone = pdfPath;
             }
             catch (Exception ex) { problems.Add("PDF non créé (la page web est enregistrée) : " + FirstLine(ex.Message)); }
         }
 
+        // Copie pour le serveur JVTECH (si envoi.ini est réglé) : l'appelant lance ensuite ReportUpload.SendPendingAsync.
+        if (htmlPath is not null)
+        {
+            try
+            {
+                ReportUpload.Queue(info.ReportId, htmlPath, pdfDone);
+            }
+            catch (Exception ex) { problems.Add("Envoi au serveur non préparé : " + FirstLine(ex.Message)); }
+        }
+
         Log(result is null
             ? "ÉCHEC : rapport non enregistré\r\n    " + string.Join("\r\n    ", problems)
-            : "Rapport enregistré : " + result + (problems.Count > 0 ? "\r\n    " + string.Join("\r\n    ", problems) : ""));
-        return new Saved(result, htmlPath, problems);
+            : $"Rapport {info.ReportId} enregistré : " + result + (problems.Count > 0 ? "\r\n    " + string.Join("\r\n    ", problems) : ""));
+        return new Saved(result, htmlPath, problems, info.ReportId);
+    }
+
+    private static string SerialForId()
+    {
+        try { return MachineIdentity.Serial(); }
+        catch (Exception) { return ""; }
     }
 
     /// <summary>Nom de fichier sans caractère interdit ni chemin trop long.</summary>

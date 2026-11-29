@@ -46,6 +46,8 @@
     <Compile Include="..\PcInspector\Report\ReportWriter.cs" Link="Shared\ReportWriter.cs" />
     <!-- Rapport complet de PC Inspector (toutes ses parties, sans sa fenêtre), fait automatiquement -->
     <Compile Include="..\PcInspector\Report\InspectorReport.cs" Link="Shared\InspectorReport.cs" />
+    <!-- Copie de chaque rapport envoyée au serveur JVTECH (envoi.ini), avec nouvel essai si l'envoi échoue -->
+    <Compile Include="..\PcInspector\Report\ReportUpload.cs" Link="Shared\ReportUpload.cs" />
     <Compile Include="..\PcInspector\Collectors\*.cs" Link="Shared\Collectors\%(Filename)%(Extension)" />
     <Compile Include="..\PcInspector\Models\*.cs" Link="Shared\Models\%(Filename)%(Extension)" />
     <Compile Include="..\PcInspector\Report\PdfPrinter.cs" Link="Shared\PdfPrinter.cs" />

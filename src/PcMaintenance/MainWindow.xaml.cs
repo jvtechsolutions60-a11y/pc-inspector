@@ -42,6 +42,14 @@ public partial class MainWindow : Window
         _ = CheckUpdateAsync();
         // Lancé depuis la clé USB : rapport de PC Inspector tout de suite, état du PC à l'arrivée.
         if (AppPaths.IsPortable) _ = AutoReportAsync("lancement depuis la clé", null);
+        else _ = SendReportsAsync();
+    }
+
+    /// <summary>Envoie au serveur JVTECH les rapports en attente (si envoi.ini est réglé) et l'écrit dans le journal.</summary>
+    private async Task SendReportsAsync()
+    {
+        if (await ReportUpload.SendPendingAsync() is { } sent && (sent.Sent > 0 || sent.Error is not null))
+            Log("Envoi au serveur JVTECH : " + sent.Summary + (sent.Pending > 0 ? " (nouvel essai au prochain lancement)" : ""));
     }
 
     /// <summary>
@@ -74,9 +82,10 @@ public partial class MainWindow : Window
                 Log("Rapport PC Inspector NON enregistré : " + string.Join(" ; ", saved.Problems) + $" (détail : {PcInspector.Report.InspectorReport.LogPath})");
             else
             {
-                Log("Rapport PC Inspector enregistré : " + saved.Path);
+                Log($"Rapport PC Inspector {saved.ReportId} enregistré : " + saved.Path);
                 if (saved.Problems.Count > 0) Log("    dossier prévu refusé, enregistré ailleurs : " + string.Join(" ; ", saved.Problems));
             }
+            await SendReportsAsync();
         }
         catch (Exception ex)
         {
