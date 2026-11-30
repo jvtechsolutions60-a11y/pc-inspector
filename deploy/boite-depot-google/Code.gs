@@ -82,6 +82,21 @@ function deposer(e) {
   }
 }
 
+/**
+ * À lancer une fois depuis l'éditeur (bouton « Exécuter ») : crée une clé de dépôt si aucune n'existe et l'affiche
+ * dans le journal d'exécution, pour la recopier dans le secret GitHub DEPOT_CLE.
+ */
+function creerCle() {
+  var props = PropertiesService.getScriptProperties();
+  var cles = String(props.getProperty('CLES') || '').trim();
+  if (!cles) {
+    cles = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    props.setProperty('CLES', cles);
+  }
+  racine();
+  Logger.log('Clé de dépôt (secret GitHub DEPOT_CLE) : ' + cles.split(',')[0].trim());
+}
+
 function cleAcceptee(cle) {
   if (cle.length < 20) return false;
   var cles = String(PropertiesService.getScriptProperties().getProperty('CLES') || '').split(',');

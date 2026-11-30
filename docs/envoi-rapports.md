@@ -53,10 +53,10 @@ PC Maintenance sur les PC des clients : aucun jeton Google n'y est stocké.
 
 1. https://script.google.com avec le compte Google de JVTECH : « Nouveau projet », nommé « Boîte de dépôt JVTECH »,
    coller le contenu de `Code.gs`.
-2. « Paramètres du projet » › « Propriétés du script » : `CLES` = une clé de dépôt (au moins 20 caractères, ex.
-   `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`).
+2. Choisir la fonction `creerCle` et cliquer sur « Exécuter » (autoriser l'accès au Drive) : la clé de dépôt est
+   créée (propriété du script `CLES`) et affichée dans le journal d'exécution, avec le dossier « Rapports JVTECH ».
 3. « Déployer » › « Nouveau déploiement » › type « Application Web », « Exécuter en tant que : moi », « Qui a accès :
-   tout le monde ». Autoriser l'accès au Drive. Copier l'adresse `https://script.google.com/macros/s/…/exec`.
+   tout le monde ». Copier l'adresse `https://script.google.com/macros/s/…/exec`.
 4. Sur GitHub, dépôt › Settings › Secrets and variables › Actions : `DEPOT_ADRESSE` (l'adresse) et `DEPOT_CLE` (la clé).
 5. Relancer la compilation : les .exe de la nouvelle version envoient vers la boîte.
 
