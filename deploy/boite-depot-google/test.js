@@ -31,6 +31,7 @@ function fauxGoogle(cles) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
     DriveApp: {
       createFolder: x => racineDrive.createFolder(x),
+      getRootFolder: () => racineDrive,
       getFolderById: id => { const d = dossiers.find(x => x.id === id); if (!d) throw new Error('absent'); return d; },
     },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },

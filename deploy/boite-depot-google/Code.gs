@@ -112,7 +112,9 @@ function racine() {
   if (id) {
     try { return DriveApp.getFolderById(id); } catch (err) { /* dossier supprimé : on le recrée */ }
   }
-  var dossier = DriveApp.createFolder(RACINE);
+  // Dossier déjà là (créé par PC Inspector en mode « google-drive ») : on le réutilise.
+  var trouves = DriveApp.getRootFolder().getFoldersByName(RACINE);
+  var dossier = trouves.hasNext() ? trouves.next() : DriveApp.createFolder(RACINE);
   props.setProperty('DOSSIER', dossier.getId());
   return dossier;
 }
