@@ -14,7 +14,7 @@ namespace PcInspector.Report;
 /// <summary>
 /// Copie de chaque rapport envoyée en ligne, pour qu'un rapport ne soit jamais perdu avec la clé USB. Destinations :
 ///   - par défaut, la boîte de dépôt Google de JVTECH (deploy/boite-depot-google) : adresse et clé de dépôt inscrites
-///     dans les .exe à la compilation (secrets GitHub DEPOT_ADRESSE et DEPOT_CLE). Rien à régler, aucun jeton
+///     dans les .exe à la compilation (adresse dans les .csproj, clé depuis le secret GitHub DEPOT_CLE). Rien à régler, aucun jeton
 ///     Google sur les PC : la boîte sait seulement recevoir, jamais lister ni relire (choix du 30/11/2026) ;
 ///   - le Google Drive de JVTECH avec un jeton par clé USB (GoogleDrive.cs) ;
 ///   - un serveur JVTECH (deploy/serveur-rapports).

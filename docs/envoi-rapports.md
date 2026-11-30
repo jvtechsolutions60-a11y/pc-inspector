@@ -40,13 +40,14 @@ JVTECH, reçoit les rapports et les range dans « Rapports JVTECH / <numéro de 
 recevoir** : aucune requête ne permet de lister, lire ou effacer un rapport. On peut donc mettre PC Inspector et
 PC Maintenance sur les PC des clients : aucun jeton Google n'y est stocké.
 
-- L'adresse de la boîte et la clé de dépôt sont inscrites dans les .exe à la compilation, à partir des secrets
-  GitHub `DEPOT_ADRESSE` et `DEPOT_CLE` (jamais dans le code : le dépôt est public). **Rien à régler** : sans
+- L'adresse de la boîte (`DepotAdresse` dans PcInspector.csproj et PcMaintenance.csproj) et la clé de dépôt sont
+  inscrites dans les .exe à la compilation. La clé vient du secret GitHub `DEPOT_CLE` (jamais dans le code : le
+  dépôt est public). **Rien à régler** : sans
   `envoi.ini`, les rapports partent vers la boîte.
 - Chez un client qui refuse l'envoi : `envoi.ini` avec la ligne `envoi = non`.
 - La clé de dépôt peut être retrouvée par quelqu'un qui démonte le logiciel. Il pourrait déposer des fichiers (au
   format d'un rapport, 25 Mo au plus) mais jamais lire. Pour la changer : nouvelle clé dans les propriétés du script
-  (`CLES`, plusieurs clés séparées par des virgules) et dans le secret GitHub, puis nouvelle compilation.
+  (`CLES`, plusieurs clés séparées par des virgules) et dans le secret GitHub `DEPOT_CLE`, puis nouvelle compilation.
 - Tests du script : `node deploy/boite-depot-google/test.js`.
 
 ### Mise en place (une fois)
@@ -57,7 +58,8 @@ PC Maintenance sur les PC des clients : aucun jeton Google n'y est stocké.
    créée (propriété du script `CLES`) et affichée dans le journal d'exécution, avec le dossier « Rapports JVTECH ».
 3. « Déployer » › « Nouveau déploiement » › type « Application Web », « Exécuter en tant que : moi », « Qui a accès :
    tout le monde ». Copier l'adresse `https://script.google.com/macros/s/…/exec`.
-4. Sur GitHub, dépôt › Settings › Secrets and variables › Actions : `DEPOT_ADRESSE` (l'adresse) et `DEPOT_CLE` (la clé).
+4. Mettre l'adresse dans `DepotAdresse` (les deux .csproj) et, sur GitHub, dépôt › Settings › Secrets and variables ›
+   Actions › « New repository secret » : `DEPOT_CLE` (la clé).
 5. Relancer la compilation : les .exe de la nouvelle version envoient vers la boîte.
 
 Pour modifier le script plus tard : « Déployer » › « Gérer les déploiements » › modifier le déploiement existant

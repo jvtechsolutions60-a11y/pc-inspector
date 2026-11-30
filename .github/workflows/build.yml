@@ -40,18 +40,16 @@ jobs:
         run: dotnet test tests/JvtechTests/JvtechTests.csproj -c Release --logger "console;verbosity=normal" --logger "trx;LogFileName=tests.trx" --results-directory publish/tests
 
       - name: Compiler PC Inspector
-        run: dotnet build src/PcInspector/PcInspector.csproj -c Release -o publish/inspector -p:Version=${{ env.VERSION }} "-p:DepotAdresse=$env:DEPOT_ADRESSE" "-p:DepotCle=$env:DEPOT_CLE"
+        run: dotnet build src/PcInspector/PcInspector.csproj -c Release -o publish/inspector -p:Version=${{ env.VERSION }} "-p:DepotCle=$env:DEPOT_CLE"
         env:
-          DEPOT_ADRESSE: ${{ secrets.DEPOT_ADRESSE }}
           DEPOT_CLE: ${{ secrets.DEPOT_CLE }}
 
       - name: Compiler PC Sécurité
         run: dotnet build src/PcSecurite/PcSecurite.csproj -c Release -o publish/securite -p:Version=${{ env.VERSION }}
 
       - name: Compiler PC Maintenance
-        run: dotnet build src/PcMaintenance/PcMaintenance.csproj -c Release -o publish/maintenance -p:Version=${{ env.VERSION }} -p:Win11DebloatSha256=${{ env.WIN11DEBLOAT_SHA256 }} "-p:DepotAdresse=$env:DEPOT_ADRESSE" "-p:DepotCle=$env:DEPOT_CLE"
+        run: dotnet build src/PcMaintenance/PcMaintenance.csproj -c Release -o publish/maintenance -p:Version=${{ env.VERSION }} -p:Win11DebloatSha256=${{ env.WIN11DEBLOAT_SHA256 }} "-p:DepotCle=$env:DEPOT_CLE"
         env:
-          DEPOT_ADRESSE: ${{ secrets.DEPOT_ADRESSE }}
           DEPOT_CLE: ${{ secrets.DEPOT_CLE }}
 
       - name: Compiler PC Migration
