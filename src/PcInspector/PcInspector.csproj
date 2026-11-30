@@ -23,6 +23,8 @@
     <Reference Include="ReachFramework" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
+    <!-- Lecture des réponses JSON de Google Drive (envoi des rapports), fourni avec .NET Framework -->
+    <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 
   <ItemGroup>

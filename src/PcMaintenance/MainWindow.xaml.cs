@@ -49,7 +49,7 @@ public partial class MainWindow : Window
     private async Task SendReportsAsync()
     {
         if (await ReportUpload.SendPendingAsync() is { } sent && (sent.Sent > 0 || sent.Error is not null))
-            Log("Envoi au serveur JVTECH : " + sent.Summary + (sent.Pending > 0 ? " (nouvel essai au prochain lancement)" : ""));
+            Log("Envoi des rapports : " + sent.Summary + (sent.Pending > 0 ? " (nouvel essai au prochain lancement)" : ""));
     }
 
     /// <summary>

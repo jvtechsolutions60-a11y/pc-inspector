@@ -133,7 +133,7 @@ internal static class CommandLine
                 Log($"Rapport {info.ReportId} : " + path);
                 // Copie au serveur JVTECH si envoi.ini est réglé ; sinon gardée en attente pour le prochain lancement.
                 ReportUpload.Queue(info.ReportId, path);
-                if (await ReportUpload.SendPendingAsync() is { } sent) Log("Envoi au serveur JVTECH : " + sent.Summary);
+                if (await ReportUpload.SendPendingAsync() is { } sent) Log("Envoi des rapports : " + sent.Summary);
             }
         }
         catch (Exception ex)

@@ -23,6 +23,8 @@
     <Reference Include="ReachFramework" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
+    <!-- Lecture des réponses JSON de Google Drive (envoi des rapports), fourni avec .NET Framework -->
+    <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 
   <!-- PCMAINTENANCE : retire du texte d'annonce la ligne des performances (tests de PC Inspector, absents ici). -->
@@ -48,6 +50,7 @@
     <Compile Include="..\PcInspector\Report\InspectorReport.cs" Link="Shared\InspectorReport.cs" />
     <!-- Copie de chaque rapport envoyée au serveur JVTECH (envoi.ini), avec nouvel essai si l'envoi échoue -->
     <Compile Include="..\PcInspector\Report\ReportUpload.cs" Link="Shared\ReportUpload.cs" />
+    <Compile Include="..\PcInspector\Report\GoogleDrive.cs" Link="Shared\GoogleDrive.cs" />
     <Compile Include="..\PcInspector\Collectors\*.cs" Link="Shared\Collectors\%(Filename)%(Extension)" />
     <Compile Include="..\PcInspector\Models\*.cs" Link="Shared\Models\%(Filename)%(Extension)" />
     <Compile Include="..\PcInspector\Report\PdfPrinter.cs" Link="Shared\PdfPrinter.cs" />

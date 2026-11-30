@@ -88,6 +88,8 @@ public partial class MainWindow : Window
         PortableText.Visibility = AppPaths.IsPortable ? Visibility.Visible : Visibility.Collapsed;
         Loaded += async (_, _) =>
         {
+            // Clé réglée pour Google Drive mais pas encore connectée : on propose la connexion (une seule fois).
+            await ConnectGoogleDriveIfNeededAsync();
             // Rapports pas encore partis (clé utilisée sans Internet) : nouvel essai à chaque lancement.
             _ = ReportUpload.SendPendingAsync();
             if (await Updater.CheckAsync() is not { } update) return;
@@ -403,7 +405,7 @@ public partial class MainWindow : Window
             // Copie au serveur JVTECH (si envoi.ini est réglé) : le rapport n'est plus perdu avec la clé.
             if (await ReportUpload.SendPendingAsync() is { } sent)
                 ShowStatus(sent.Pending == 0 && sent.Error is null
-                    ? $"Rapport {saved.ReportId} envoyé au serveur JVTECH."
+                    ? $"Rapport {saved.ReportId} envoyé en ligne."
                     : $"Rapport {saved.ReportId} gardé en attente d'envoi ({sent.Error ?? "serveur injoignable"}) : nouvel essai au prochain lancement.");
         }
         catch (Exception ex)
@@ -417,6 +419,41 @@ public partial class MainWindow : Window
         {
             ExportButton.IsEnabled = true;
             HealthExportButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// Connexion unique de la clé USB au Google Drive de JVTECH (envoi.ini avec destination = google-drive, client_id
+    /// et client_secret remplis). Le navigateur s'ouvre ; une fois l'accès accepté, le jeton et le dossier sont
+    /// écrits dans envoi.ini.
+    /// </summary>
+    private async Task ConnectGoogleDriveIfNeededAsync()
+    {
+        var settings = ReportUpload.Settings.Load();
+        if (!settings.NeedsGoogleConnection) return;
+        if (MessageBox.Show(this,
+                "Cette clé USB n'est pas encore connectée au Google Drive de JVTECH.\n\n" +
+                "La page de connexion Google va s'ouvrir dans le navigateur : choisir le compte JVTECH et accepter.\n" +
+                "PC Inspector n'aura accès qu'aux rapports qu'il dépose, jamais au reste du Drive.\n\nConnecter maintenant ?",
+                "Envoi des rapports", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        ShowStatus("Connexion à Google Drive : terminer dans le navigateur…");
+        try
+        {
+            var (token, folder) = await Task.Run(() => GoogleDrive.Connect(settings, GoogleDrive.WebHttp, TimeSpan.FromMinutes(5)));
+            var ini = System.IO.File.ReadAllText(ReportUpload.SettingsPath, Encoding.UTF8);
+            System.IO.File.WriteAllText(ReportUpload.SettingsPath, ReportUpload.WithGoogleConnection(ini, token, folder), new UTF8Encoding(false));
+            InspectorReport.Log("Envoi des rapports : clé connectée à Google Drive (dossier « " + GoogleDrive.RootFolderName + " »).");
+            ShowStatus(null);
+            MessageBox.Show(this, $"Clé USB connectée. Les rapports seront déposés dans Google Drive, dossier « {GoogleDrive.RootFolderName} ».",
+                "Envoi des rapports", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(null);
+            InspectorReport.Log("Envoi des rapports : connexion Google Drive impossible : " + ex.Message);
+            MessageBox.Show(this, "Connexion à Google Drive impossible :\n\n" + ex.Message + "\n\nLes rapports restent sur la clé ; réessayer au prochain lancement.",
+                "Envoi des rapports", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

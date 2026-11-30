@@ -33,7 +33,36 @@ rapports-jvtech/
 - Un fichier ne quitte la file que si le serveur confirme l'avoir. Le proxy de Windows est utilisé s'il existe.
 - Tout est noté dans `rapport.log` (même dossier que les réglages).
 
-## Côté serveur
+## Destination retenue : Google Drive (30/11/2026)
+
+Les rapports sont déposés dans le Google Drive de JVTECH, dossier « Rapports JVTECH », un sous-dossier par numéro
+de série. Rien à ouvrir sur la box, rien à installer. (kDrive écarté : l'accès automatique WebDAV n'existe pas avec
+kSuite Standard. SFTP écarté : port souvent bloqué chez les clients et NAS exposé.)
+
+**Accès limité** : PC Inspector demande à Google l'accès « drive.file ». Il ne voit et ne modifie que les fichiers
+et dossiers qu'il a lui-même créés, jamais le reste du Drive.
+
+### Préparation (une fois, environ 15 minutes)
+
+1. Sur https://console.cloud.google.com, avec le compte Google de JVTECH : créer un projet « JVTECH Rapports ».
+2. « API et services » › « Bibliothèque » : activer **Google Drive API**.
+3. « Écran de consentement OAuth » : type **Externe**, nom « JVTECH Rapports », adresse e-mail de JVTECH ; portée
+   à ajouter : `.../auth/drive.file` ; puis **Publier l'application** (en mode « Test », Google coupe l'accès au bout
+   de 7 jours).
+4. « Identifiants » › « Créer des identifiants » › « ID client OAuth » › type **Application de bureau**. Recopier
+   l'ID client et le code secret dans `envoi.ini` sur la clé (modèle : `deploy/serveur-rapports/envoi.exemple.ini`).
+   Ne les envoyer à personne, ne pas les mettre dans Notion.
+5. Lancer PC Inspector depuis la clé : il propose de connecter la clé ; choisir le compte JVTECH dans le navigateur
+   et accepter (Google peut afficher « application non validée » : « Paramètres avancés » › « Accéder à JVTECH
+   Rapports »). Le jeton et le dossier sont ajoutés tout seuls dans `envoi.ini`.
+
+### Clé USB perdue (Google Drive)
+
+Dans le compte Google : https://myaccount.google.com › « Sécurité » › « Vos connexions à des applications et
+services tiers » › « JVTECH Rapports » › supprimer l'accès. Le jeton de la clé perdue ne marche plus. Les autres clés
+sont à reconnecter (relancer PC Inspector depuis chacune).
+
+## Autre destination possible : serveur JVTECH
 
 Le dossier `deploy/serveur-rapports` contient tout le nécessaire :
 

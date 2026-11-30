@@ -11,7 +11,8 @@ using System.Threading.Tasks;
 namespace PcInspector.Report;
 
 /// <summary>
-/// Copie de chaque rapport envoyée au serveur JVTECH, pour qu'un rapport ne soit jamais perdu avec la clé USB.
+/// Copie de chaque rapport envoyée en ligne, pour qu'un rapport ne soit jamais perdu avec la clé USB : vers le
+/// Google Drive de JVTECH (choix du 30/11/2026, voir GoogleDrive.cs) ou vers un serveur JVTECH (deploy/serveur-rapports).
 ///
 ///   - Réglage : « envoi.ini » à côté des autres réglages (sur la clé en mode clé USB). Sans ce fichier, rien n'est
 ///     envoyé ni mis de côté : les logiciels marchent comme avant.
@@ -33,7 +34,24 @@ public static class ReportUpload
         public string Key { get; private set; } = "";
         public List<string> Problems { get; } = new();
 
-        public bool Enabled => Url.Length > 0 && Key.Length > 0 && Problems.Count == 0;
+        /// <summary>« google-drive » ou « serveur » (par défaut si une adresse est donnée).</summary>
+        public string Destination { get; private set; } = "";
+        /// <summary>Identifiants du projet Google Cloud de JVTECH (application de bureau : ce ne sont pas des secrets forts).</summary>
+        public string ClientId { get; private set; } = "";
+        public string ClientSecret { get; private set; } = "";
+        /// <summary>Jeton Google de cette clé USB, limité aux fichiers que PC Inspector a lui-même créés (drive.file).</summary>
+        public string RefreshToken { get; private set; } = "";
+        /// <summary>Dossier « Rapports JVTECH » créé dans le Drive à la connexion de la clé.</summary>
+        public string FolderId { get; private set; } = "";
+
+        public bool IsGoogleDrive => Destination == GoogleDriveName;
+
+        /// <summary>Google Drive réglé (projet Google Cloud) mais clé USB pas encore connectée.</summary>
+        public bool NeedsGoogleConnection => IsGoogleDrive && ClientId.Length > 0 && ClientSecret.Length > 0 && RefreshToken.Length == 0;
+
+        public bool Enabled => Problems.Count == 0 && (IsGoogleDrive
+            ? ClientId.Length > 0 && ClientSecret.Length > 0 && RefreshToken.Length > 0 && FolderId.Length > 0
+            : Url.Length > 0 && Key.Length > 0);
 
         public static Settings Parse(string text)
         {
@@ -50,8 +68,14 @@ public static class ReportUpload
                 {
                     case "adresse": s.Url = value; break;
                     case "cle" or "clé": s.Key = value; break;
+                    case "destination": s.Destination = value.ToLowerInvariant().Replace(' ', '-'); break;
+                    case "client_id": s.ClientId = value; break;
+                    case "client_secret": s.ClientSecret = value; break;
+                    case "jeton": s.RefreshToken = value; break;
+                    case "dossier": s.FolderId = value; break;
                 }
             }
+            if (s.IsGoogleDrive) return s;
             if (s.Url.Length > 0 && !(Uri.TryCreate(s.Url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps))
                 s.Problems.Add("adresse refusée : elle doit commencer par https:// (jamais d'envoi en clair)");
             if (s.Url.Length > 0 && s.Key.Length == 0) s.Problems.Add("cle vide dans envoi.ini");
@@ -65,7 +89,28 @@ public static class ReportUpload
         }
     }
 
+    public const string GoogleDriveName = "google-drive";
+
     public static string SettingsPath => Path.Combine(AppPaths.SettingsFolder, "envoi.ini");
+
+    /// <summary>
+    /// Écrit le jeton et le dossier obtenus à la connexion Google dans envoi.ini, en gardant les autres lignes.
+    /// </summary>
+    internal static string WithGoogleConnection(string ini, string refreshToken, string folderId)
+    {
+        var lines = ini.Replace("\r\n", "\n").TrimEnd('\n').Split('\n').ToList();
+        void Set(string key, string value)
+        {
+            var i = lines.FindIndex(l => l.IndexOf('=') is var eq && eq > 0
+                                         && string.Equals(l.Substring(0, eq).Trim(), key, StringComparison.OrdinalIgnoreCase));
+            var line = $"{key} = {value}";
+            if (i >= 0) lines[i] = line; else lines.Add(line);
+        }
+        Set("jeton", refreshToken);
+        Set("dossier", folderId);
+        return string.Join("\r\n", lines) + "\r\n";
+    }
+
     public static string QueueFolder => Path.Combine(AppPaths.SettingsFolder, "a-envoyer");
 
     /// <summary>Fichiers refusés par le serveur (contenu différent sous le même numéro) : gardés à part, plus renvoyés.</summary>
@@ -110,7 +155,7 @@ public static class ReportUpload
     {
         public string Summary => Sent == 0 && Pending == 0 && Error is null
             ? "rien à envoyer"
-            : $"{Sent} fichier(s) envoyé(s) au serveur JVTECH" + (Pending > 0 ? $", {Pending} en attente" : "") + (Error is null ? "" : $" ({Error})");
+            : $"{Sent} fichier(s) envoyé(s) en ligne" + (Pending > 0 ? $", {Pending} en attente" : "") + (Error is null ? "" : $" ({Error})");
     }
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
@@ -143,7 +188,8 @@ public static class ReportUpload
                 catch (UnauthorizedAccessException ex) { return new Result(0, 0, ex.Message); }
                 try
                 {
-                    var result = SendPending(QueueFolder, u => Post(settings, u));
+                    Func<Upload, Answer> send = settings.IsGoogleDrive ? new GoogleDrive(settings, GoogleDrive.WebHttp).Upload : u => Post(settings, u);
+                    var result = SendPending(QueueFolder, send);
                     if (result.Sent > 0 || result.Error is not null) InspectorReport.Log("Envoi au serveur : " + result.Summary);
                     return result;
                 }
