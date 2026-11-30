@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -11,11 +12,16 @@ using System.Threading.Tasks;
 namespace PcInspector.Report;
 
 /// <summary>
-/// Copie de chaque rapport envoyée en ligne, pour qu'un rapport ne soit jamais perdu avec la clé USB : vers le
-/// Google Drive de JVTECH (choix du 30/11/2026, voir GoogleDrive.cs) ou vers un serveur JVTECH (deploy/serveur-rapports).
+/// Copie de chaque rapport envoyée en ligne, pour qu'un rapport ne soit jamais perdu avec la clé USB. Destinations :
+///   - par défaut, la boîte de dépôt Google de JVTECH (deploy/boite-depot-google) : adresse et clé de dépôt inscrites
+///     dans les .exe à la compilation (secrets GitHub DEPOT_ADRESSE et DEPOT_CLE). Rien à régler, aucun jeton
+///     Google sur les PC : la boîte sait seulement recevoir, jamais lister ni relire (choix du 30/11/2026) ;
+///   - le Google Drive de JVTECH avec un jeton par clé USB (GoogleDrive.cs) ;
+///   - un serveur JVTECH (deploy/serveur-rapports).
 ///
-///   - Réglage : « envoi.ini » à côté des autres réglages (sur la clé en mode clé USB). Sans ce fichier, rien n'est
-///     envoyé ni mis de côté : les logiciels marchent comme avant.
+///   - Réglage facultatif : « envoi.ini » à côté des autres réglages (sur la clé en mode clé USB). « envoi = non »
+///     coupe tout envoi (client qui le refuse). Sans ce fichier, la boîte de dépôt intégrée est utilisée ; si les
+///     .exe ont été compilés sans elle, rien n'est envoyé ni mis de côté.
 ///   - Chaque rapport enregistré est d'abord copié dans une file d'attente (« a-envoyer », sur la clé en mode clé),
 ///     puis envoyé en HTTPS (port 443, le seul presque toujours ouvert chez les clients). Si l'envoi échoue (pas
 ///     d'Internet, serveur éteint, proxy), le fichier reste dans la file et l'envoi est retenté au prochain
@@ -46,10 +52,16 @@ public static class ReportUpload
 
         public bool IsGoogleDrive => Destination == GoogleDriveName;
 
+        /// <summary>Boîte de dépôt Google Apps Script (intégrée aux .exe, ou réglée dans envoi.ini).</summary>
+        public bool IsDropBox => Destination == DropBoxName;
+
+        /// <summary>« envoi = non » dans envoi.ini : rien n'est envoyé ni mis en file.</summary>
+        public bool Off { get; private set; }
+
         /// <summary>Google Drive réglé (projet Google Cloud) mais clé USB pas encore connectée.</summary>
         public bool NeedsGoogleConnection => IsGoogleDrive && ClientId.Length > 0 && ClientSecret.Length > 0 && RefreshToken.Length == 0;
 
-        public bool Enabled => Problems.Count == 0 && (IsGoogleDrive
+        public bool Enabled => !Off && Problems.Count == 0 && (IsGoogleDrive
             ? ClientId.Length > 0 && ClientSecret.Length > 0 && RefreshToken.Length > 0 && FolderId.Length > 0
             : Url.Length > 0 && Key.Length > 0);
 
@@ -73,6 +85,7 @@ public static class ReportUpload
                     case "client_secret": s.ClientSecret = value; break;
                     case "jeton": s.RefreshToken = value; break;
                     case "dossier": s.FolderId = value; break;
+                    case "envoi": s.Off = value.ToLowerInvariant() is "non" or "off" or "0" or "false" or "désactivé" or "desactive"; break;
                 }
             }
             if (s.IsGoogleDrive) return s;
@@ -84,12 +97,41 @@ public static class ReportUpload
 
         public static Settings Load()
         {
-            try { return File.Exists(SettingsPath) ? Parse(File.ReadAllText(SettingsPath, Encoding.UTF8)) : new Settings(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new Settings(); }
+            string? ini = null;
+            try { if (File.Exists(SettingsPath)) ini = File.ReadAllText(SettingsPath, Encoding.UTF8); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new Settings { Off = true }; }
+            return Resolve(ini, Builtin.Url, Builtin.Key);
+        }
+
+        /// <summary>
+        /// Réglage effectif : envoi.ini s'il choisit une destination ou coupe l'envoi, sinon la boîte de dépôt
+        /// inscrite dans les .exe (si la compilation l'a fournie).
+        /// </summary>
+        internal static Settings Resolve(string? ini, string builtinUrl, string builtinKey)
+        {
+            var parsed = ini is null ? new Settings() : Parse(ini);
+            if (parsed.Off || parsed.IsGoogleDrive || parsed.Url.Length > 0) return parsed;
+            if (builtinUrl.Length == 0 || builtinKey.Length == 0) return parsed;
+            return Parse($"destination = {DropBoxName}\nadresse = {builtinUrl}\ncle = {builtinKey}");
         }
     }
 
     public const string GoogleDriveName = "google-drive";
+    public const string DropBoxName = "boite";
+
+    /// <summary>Boîte de dépôt inscrite à la compilation (-p:DepotAdresse=… -p:DepotCle=…), vide sinon.</summary>
+    internal static readonly (string Url, string Key) Builtin = ReadBuiltin();
+
+    private static (string, string) ReadBuiltin()
+    {
+        try
+        {
+            var meta = typeof(ReportUpload).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToList();
+            string Get(string key) => meta.FirstOrDefault(a => a.Key == key)?.Value?.Trim() ?? "";
+            return (Get("DepotAdresse"), Get("DepotCle"));
+        }
+        catch (Exception) { return ("", ""); }
+    }
 
     public static string SettingsPath => Path.Combine(AppPaths.SettingsFolder, "envoi.ini");
 
@@ -188,7 +230,9 @@ public static class ReportUpload
                 catch (UnauthorizedAccessException ex) { return new Result(0, 0, ex.Message); }
                 try
                 {
-                    Func<Upload, Answer> send = settings.IsGoogleDrive ? new GoogleDrive(settings, GoogleDrive.WebHttp).Upload : u => Post(settings, u);
+                    Func<Upload, Answer> send = settings.IsGoogleDrive ? new GoogleDrive(settings, GoogleDrive.WebHttp).Upload
+                        : settings.IsDropBox ? u => DropBox(settings, u, GoogleDrive.WebHttp)
+                        : u => Post(settings, u);
                     var result = SendPending(QueueFolder, send);
                     if (result.Sent > 0 || result.Error is not null) InspectorReport.Log("Envoi au serveur : " + result.Summary);
                     return result;
@@ -260,6 +304,27 @@ public static class ReportUpload
     {
         using var sha = SHA256.Create();
         return string.Concat(sha.ComputeHash(content).Select(b => b.ToString("x2")));
+    }
+
+    /// <summary>
+    /// Dépôt dans la boîte Google Apps Script : POST en HTTPS d'un JSON (clé, numéro, nom, empreinte, contenu en
+    /// base64), car Apps Script ne lit pas les en-têtes. Apps Script répond toujours 200 : le vrai code est dans
+    /// « status » (mêmes codes que le serveur JVTECH).
+    /// </summary>
+    internal static Answer DropBox(Settings settings, Upload upload, GoogleDrive.Http http)
+    {
+        var json = "{\"cle\":" + GoogleDrive.Json(settings.Key)
+                   + ",\"id\":" + GoogleDrive.Json(upload.ReportId)
+                   + ",\"fichier\":" + GoogleDrive.Json(upload.FileName)
+                   + ",\"sha256\":" + GoogleDrive.Json(upload.Sha256)
+                   + ",\"contenu\":\"" + Convert.ToBase64String(upload.Content) + "\"}";
+        var r = http("POST", settings.Url, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(json), null);
+        if (r.Status == 0) return new Answer(0, r.Body);
+        var answer = GoogleDrive.Parse(r.Body);
+        var message = answer?.Element("message")?.Value ?? "";
+        if (r.Status == 200 && int.TryParse(answer?.Element("status")?.Value, out var status)) return new Answer(status, message);
+        // Page de connexion Google ou d'erreur au lieu du JSON : boîte mal déployée (accès « tout le monde ») ou supprimée.
+        return new Answer(r.Status is 401 or 403 or 404 ? r.Status : 502, "réponse inattendue de la boîte de dépôt (déploiement à vérifier)");
     }
 
     /// <summary>Dépôt d'un fichier : POST en HTTPS, clé dans l'en-tête Authorization, empreinte contrôlée par le serveur.</summary>

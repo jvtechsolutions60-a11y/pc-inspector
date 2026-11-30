@@ -74,4 +74,10 @@
   <ItemGroup>
     <AssemblyMetadata Include="Win11DebloatSha256" Value="$(Win11DebloatSha256)" />
   </ItemGroup>
+  <!-- Boîte de dépôt des rapports (ReportUpload) : adresse et clé passées par la CI depuis les secrets GitHub
+       DEPOT_ADRESSE et DEPOT_CLE (-p:DepotAdresse=... -p:DepotCle=...). Jamais dans le code : le dépôt est public. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="DepotAdresse" Value="$(DepotAdresse)" />
+    <AssemblyMetadata Include="DepotCle" Value="$(DepotCle)" />
+  </ItemGroup>
 </Project>

@@ -344,7 +344,7 @@ public sealed class GoogleDrive
     /// Lit une réponse JSON avec le lecteur fourni par .NET (JSON vu comme du XML : un élément par clé, « item » pour
     /// chaque élément d'un tableau). Null si la réponse n'est pas du JSON.
     /// </summary>
-    private static XElement? Parse(string json)
+    internal static XElement? Parse(string json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
         try

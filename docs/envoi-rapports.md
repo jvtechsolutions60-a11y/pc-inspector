@@ -33,7 +33,37 @@ rapports-jvtech/
 - Un fichier ne quitte la file que si le serveur confirme l'avoir. Le proxy de Windows est utilisé s'il existe.
 - Tout est noté dans `rapport.log` (même dossier que les réglages).
 
-## Destination retenue : Google Drive (30/11/2026)
+## Destination par défaut : boîte de dépôt Google (30/11/2026)
+
+Une petite application Google Apps Script (`deploy/boite-depot-google/Code.gs`), déployée dans le compte Google de
+JVTECH, reçoit les rapports et les range dans « Rapports JVTECH / <numéro de série> ». Elle sait **seulement
+recevoir** : aucune requête ne permet de lister, lire ou effacer un rapport. On peut donc mettre PC Inspector et
+PC Maintenance sur les PC des clients : aucun jeton Google n'y est stocké.
+
+- L'adresse de la boîte et la clé de dépôt sont inscrites dans les .exe à la compilation, à partir des secrets
+  GitHub `DEPOT_ADRESSE` et `DEPOT_CLE` (jamais dans le code : le dépôt est public). **Rien à régler** : sans
+  `envoi.ini`, les rapports partent vers la boîte.
+- Chez un client qui refuse l'envoi : `envoi.ini` avec la ligne `envoi = non`.
+- La clé de dépôt peut être retrouvée par quelqu'un qui démonte le logiciel. Il pourrait déposer des fichiers (au
+  format d'un rapport, 25 Mo au plus) mais jamais lire. Pour la changer : nouvelle clé dans les propriétés du script
+  (`CLES`, plusieurs clés séparées par des virgules) et dans le secret GitHub, puis nouvelle compilation.
+- Tests du script : `node deploy/boite-depot-google/test.js`.
+
+### Mise en place (une fois)
+
+1. https://script.google.com avec le compte Google de JVTECH : « Nouveau projet », nommé « Boîte de dépôt JVTECH »,
+   coller le contenu de `Code.gs`.
+2. « Paramètres du projet » › « Propriétés du script » : `CLES` = une clé de dépôt (au moins 20 caractères, ex.
+   `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`).
+3. « Déployer » › « Nouveau déploiement » › type « Application Web », « Exécuter en tant que : moi », « Qui a accès :
+   tout le monde ». Autoriser l'accès au Drive. Copier l'adresse `https://script.google.com/macros/s/…/exec`.
+4. Sur GitHub, dépôt › Settings › Secrets and variables › Actions : `DEPOT_ADRESSE` (l'adresse) et `DEPOT_CLE` (la clé).
+5. Relancer la compilation : les .exe de la nouvelle version envoient vers la boîte.
+
+Pour modifier le script plus tard : « Déployer » › « Gérer les déploiements » › modifier le déploiement existant
+(nouvelle version), pour garder la même adresse.
+
+## Autre destination : Google Drive avec un jeton par clé USB (30/11/2026)
 
 Les rapports sont déposés dans le Google Drive de JVTECH, dossier « Rapports JVTECH », un sous-dossier par numéro
 de série. Rien à ouvrir sur la box, rien à installer. (kDrive écarté : l'accès automatique WebDAV n'existe pas avec
@@ -100,6 +130,7 @@ fichier de côté dans `a-envoyer\refuses` au lieu de le renvoyer sans fin.
 
 ## Données personnelles
 
-Les rapports contiennent le nom du client, le nom et l'e-mail de l'utilisateur Windows, et le numéro de série. Ils
-restent sur le serveur de l'atelier (pas de service tiers). Conservation : même règle que les rapports sur la clé
+Les rapports contiennent le nom du client, le nom et l'e-mail de l'utilisateur Windows, et le numéro de série. Avec
+la boîte de dépôt ou Google Drive, ils sont stockés chez Google (compte de JVTECH) : à mentionner au client (contrat,
+fiche d'intervention). `envoi = non` dans `envoi.ini` coupe l'envoi chez un client qui le refuse. Conservation : même règle que les rapports sur la clé
 (voir `donnees-et-conservation.md` : durée de la garantie, puis 3 ans au plus).
