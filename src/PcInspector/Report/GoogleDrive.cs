@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -8,7 +7,9 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using System.Web.Script.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace PcInspector.Report;
 
@@ -117,7 +118,7 @@ public sealed class GoogleDrive
         var q = $"name = {Quote(name)} and {Quote(parent)} in parents and trashed = false" + (folder ? $" and mimeType = '{FolderMime}'" : "");
         var r = _http("GET", $"{FilesUrl}?q={Uri.EscapeDataString(q)}&fields=files(id)&spaces=drive", null, null, _accessToken);
         error = r.Status == 200 ? null : Failure(r);
-        return error is null ? Files(r.Body).Select(f => Str(f, "id")).FirstOrDefault(id => id is not null) : null;
+        return error is null ? Files(r.Body).Select(f => Text(f.Element("id"))).FirstOrDefault(id => id is not null) : null;
     }
 
     /// <summary>Empreinte MD5 du fichier déjà présent dans le dossier, ou null s'il n'y est pas.</summary>
@@ -126,7 +127,7 @@ public sealed class GoogleDrive
         var q = $"name = {Quote(name)} and {Quote(parent)} in parents and trashed = false";
         var r = _http("GET", $"{FilesUrl}?q={Uri.EscapeDataString(q)}&fields=files(id,md5Checksum)&spaces=drive", null, null, _accessToken);
         error = r.Status == 200 ? null : Failure(r);
-        return error is null ? Files(r.Body).Select(f => Str(f, "md5Checksum") ?? "").FirstOrDefault() : null;
+        return error is null ? Files(r.Body).Select(f => Text(f.Element("md5Checksum")) ?? "").FirstOrDefault() : null;
     }
 
     private string? CreateFolder(string name, string? parent, out ReportUpload.Answer? error)
@@ -140,8 +141,7 @@ public sealed class GoogleDrive
     private static ReportUpload.Answer Failure(HttpResult r)
     {
         // Drive : {"error":{"message":…}} ; jeton : {"error":"invalid_grant","error_description":…}.
-        var parsed = Dict(Parse(r.Body));
-        var message = (parsed is not null && parsed.TryGetValue("error", out var e) && Dict(e) is { } inner ? Str(inner, "message") : null)
+        var message = Parse(r.Body)?.Element("error")?.Element("message")?.Value
                       ?? Field(r.Body, "error_description") ?? Field(r.Body, "error") ?? r.Body;
         if (message.Length > 200) message = message.Substring(0, 200);
         return new ReportUpload.Answer(r.Status, message);
@@ -322,22 +322,44 @@ public sealed class GoogleDrive
     /// <summary>Texte entre apostrophes pour une recherche Drive (apostrophe et barre oblique inverse échappées).</summary>
     private static string Quote(string s) => "'" + s.Replace("\\", "\\\\").Replace("'", "\\'") + "'";
 
-    private static string Json(string s) => new JavaScriptSerializer().Serialize(s);
-
-    private static object? Parse(string json)
+    /// <summary>Texte JSON entre guillemets (sans dépendance : .NET Framework n'a pas de sérialiseur JSON simple).</summary>
+    internal static string Json(string s)
     {
-        try { return new JavaScriptSerializer().DeserializeObject(json); }
+        var sb = new StringBuilder("\"");
+        foreach (var c in s)
+            sb.Append(c switch
+            {
+                '"' => "\\\"",
+                '\\' => "\\\\",
+                '\n' => "\\n",
+                '\r' => "\\r",
+                '\t' => "\\t",
+                < ' ' => $"\\u{(int)c:x4}",
+                _ => c.ToString(),
+            });
+        return sb.Append('"').ToString();
+    }
+
+    /// <summary>
+    /// Lit une réponse JSON avec le lecteur fourni par .NET (JSON vu comme du XML : un élément par clé, « item » pour
+    /// chaque élément d'un tableau). Null si la réponse n'est pas du JSON.
+    /// </summary>
+    private static XElement? Parse(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var reader = JsonReaderWriterFactory.CreateJsonReader(Encoding.UTF8.GetBytes(json), XmlDictionaryReaderQuotas.Max);
+            return XElement.Load(reader);
+        }
         catch (Exception) { return null; }
     }
 
-    private static Dictionary<string, object>? Dict(object? o) => o as Dictionary<string, object>;
+    /// <summary>Valeur texte d'une clé de premier niveau (null si absente ou si ce n'est pas un texte).</summary>
+    private static string? Field(string json, string key) => Text(Parse(json)?.Element(key));
 
-    private static string? Str(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) ? v as string : null;
+    private static string? Text(XElement? e) => e is not null && (string?)e.Attribute("type") == "string" ? e.Value : null;
 
-    private static string? Field(string json, string key) => Dict(Parse(json)) is { } d ? Str(d, key) : null;
-
-    private static IEnumerable<Dictionary<string, object>> Files(string json) =>
-        Dict(Parse(json)) is { } d && d.TryGetValue("files", out var files) && files is IEnumerable list
-            ? list.OfType<Dictionary<string, object>>()
-            : Enumerable.Empty<Dictionary<string, object>>();
+    private static IEnumerable<XElement> Files(string json) =>
+        Parse(json)?.Element("files")?.Elements("item") ?? Enumerable.Empty<XElement>();
 }
