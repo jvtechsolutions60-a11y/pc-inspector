@@ -119,18 +119,23 @@
                         <TextBlock x:Name="RepairStatus" Style="{StaticResource StepStatus}"
                                    Text="20 à 45 minutes. Répare les fichiers système abîmés (mises à jour qui échouent, plantages de Windows). Résultat expliqué dans le rapport."/>
 
+                        <CheckBox x:Name="ManufacturerCheck" IsChecked="False" FontSize="14" Margin="0,10,0,0"
+                                  Content="5. Mettre à jour les pilotes du constructeur (Dell, HP, Lenovo)"/>
+                        <TextBlock x:Name="ManufacturerStatus" Style="{StaticResource StepStatus}"
+                                   Text="Outil officiel de la marque (Dell Command | Update, HP Image Assistant, Lenovo System Update), installé avec winget. Pilotes et firmwares, sans le BIOS."/>
+
                         <CheckBox x:Name="WuCheck" IsChecked="True" FontSize="14" Margin="0,10,0,0"
-                                  Content="5. Rechercher et installer les mises à jour Windows"/>
+                                  Content="6. Rechercher et installer les mises à jour Windows et les pilotes"/>
                         <TextBlock x:Name="WuStatus" Style="{StaticResource StepStatus}"
-                                   Text="Téléchargement et installation une par une, sans redémarrer le PC."/>
+                                   Text="Mises à jour et pilotes proposés par Windows Update, installés un par un, sans redémarrer le PC."/>
 
                         <CheckBox x:Name="WingetCheck" IsChecked="True" FontSize="14" Margin="0,10,0,0"
-                                  Content="6. Mettre à jour les logiciels (winget upgrade --all)"/>
+                                  Content="7. Mettre à jour les logiciels (winget upgrade --all)"/>
                         <TextBlock x:Name="WingetStatus" Style="{StaticResource StepStatus}"
                                    Text="Installation silencieuse : fermer les logiciels ouverts avant de lancer."/>
 
                         <CheckBox x:Name="PackCheck" IsChecked="False" FontSize="14" Margin="0,10,0,0"
-                                  Content="7. Installer le pack logiciels nouveau PC"/>
+                                  Content="8. Installer le pack logiciels nouveau PC"/>
                         <TextBlock x:Name="PackStatus" Style="{StaticResource StepStatus}"
                                    Text="Les logiciels cochés ci-dessous, installés avec winget (déjà installés : ignorés)."/>
                         <Expander Header="Choisir les logiciels" Margin="24,4,0,0">

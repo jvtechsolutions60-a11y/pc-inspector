@@ -219,7 +219,7 @@ internal static class CommandLine
         try
         {
             var agent = WindowsUpdate.Create();
-            var updates = agent.Search();
+            var updates = agent.Search(withDrivers: true);
             if (updates.Count == 0) return ("Windows est à jour.", true, false);
             int installed = 0, failed = 0;
             var reboot = false;
@@ -252,7 +252,7 @@ internal static class CommandLine
     {
         var wu = await Task.Run(() =>
         {
-            try { return WindowsUpdate.Create().Search().Count.ToString(); }
+            try { return WindowsUpdate.Create().Search(withDrivers: true).Count.ToString(); }
             catch (Exception ex) when (WindowsUpdate.IsExpected(ex)) { return "?"; }
         });
         var winget = await Winget.ListAsync();

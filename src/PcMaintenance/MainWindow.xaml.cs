@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         Title = "PC Maintenance " + VersionText.Text;
         PortableText.Visibility = AppPaths.IsPortable ? Visibility.Visible : Visibility.Collapsed;
         LoadPack();
+        _ = ShowManufacturerAsync();
         _ = AnalyzeAsync();
         _ = CheckUpdateAsync();
         // Lancé depuis la clé USB : rapport de PC Inspector tout de suite, état du PC à l'arrivée.
@@ -190,7 +191,7 @@ public partial class MainWindow : Window
         WuDetail.Text = "Recherche en cours…";
         try
         {
-            var updates = await Task.Run(() => WindowsUpdate.Create().Search());
+            var updates = await Task.Run(() => WindowsUpdate.Create().Search(withDrivers: true));
             var reboot = WindowsUpdate.IsRebootPending();
             SetCard(WuValue, updates.Count == 0 ? "À jour" : $"{updates.Count} en attente",
                 updates.Count == 0 && !reboot ? "OkBrush" : "WarningBrush");
@@ -243,7 +244,7 @@ public partial class MainWindow : Window
     private async void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (_running) return;
-        if (new[] { RestoreCheck, AdwCheck, CleanCheck, RepairCheck, WuCheck, WingetCheck, PackCheck }.All(c => c.IsChecked != true))
+        if (new[] { RestoreCheck, AdwCheck, CleanCheck, RepairCheck, ManufacturerCheck, WuCheck, WingetCheck, PackCheck }.All(c => c.IsChecked != true))
         {
             MessageBox.Show(this, "Cocher au moins une étape.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
@@ -261,6 +262,7 @@ public partial class MainWindow : Window
             if (AdwCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("AdwCleaner", RunAdwCleanerAsync);
             if (CleanCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Nettoyage du PC", RunCleanupAsync);
             if (RepairCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Réparer Windows", RunRepairAsync);
+            if (ManufacturerCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilotes du constructeur", RunManufacturerAsync);
             if (WuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mises à jour Windows", RunWindowsUpdateAsync);
             if (WingetCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mise à jour des logiciels", RunWingetAsync);
             if (PackCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Installation des logiciels", RunPackAsync);
@@ -362,7 +364,7 @@ public partial class MainWindow : Window
             lock (_installedUpdates) _installedUpdates.Clear();
             status.Report("Recherche des mises à jour…");
             var agent = WindowsUpdate.Create();
-            var updates = agent.Search();
+            var updates = agent.Search(withDrivers: true);
             log.Report(updates.Count == 0 ? "Aucune mise à jour à installer." : $"{updates.Count} mise(s) à jour trouvée(s).");
             if (updates.Count == 0) return "Windows est à jour.";
 
@@ -441,6 +443,7 @@ public partial class MainWindow : Window
         StopButton.Content = "Arrêter après l'étape";
         CleanCheck.IsEnabled = !running;
         RepairCheck.IsEnabled = !running;
+        ManufacturerCheck.IsEnabled = !running;
         RefreshButton.IsEnabled = !running;
         WuCheck.IsEnabled = !running;
         WingetCheck.IsEnabled = !running;
@@ -469,6 +472,33 @@ public partial class MainWindow : Window
         if (result.RebootRequired) _rebootRequired = true;
         _report.Step("Réparer Windows (DISM + SFC)", result.Summary);
         _report.Detail("Réparation de Windows", result.Details);
+    }
+
+    private async Task RunManufacturerAsync()
+    {
+        Log("--- Pilotes du constructeur ---");
+        ManufacturerStatus.Text = "En cours, parfois 30 minutes ou plus (voir le journal)…";
+        // Pas de BIOS pendant une maintenance chez le client : trop risqué sans surveillance (coupure, batterie).
+        var result = await PcMaintenance.Preparation.Manufacturer.RunAsync(bios: false, new Progress<string>(Log));
+        ManufacturerStatus.Text = result.Summary;
+        if (result.RebootRequired) _rebootRequired = true;
+        Log("Pilotes du constructeur : " + result.Summary);
+        _report.Step("Pilotes du constructeur", result.Summary);
+    }
+
+    /// <summary>Coche l'étape des pilotes seulement sur un Dell, un HP ou un Lenovo, et affiche l'outil utilisé.</summary>
+    private async Task ShowManufacturerAsync()
+    {
+        var name = await Task.Run(PcMaintenance.Preparation.Manufacturer.Read);
+        var tool = PcMaintenance.Preparation.Manufacturer.ToolFor(name);
+        if (tool is null)
+        {
+            ManufacturerCheck.IsChecked = false;
+            ManufacturerStatus.Text = $"Pas d'outil prévu pour « {(name.Length == 0 ? "constructeur inconnu" : name)} » : les pilotes passent par Windows Update (étape 6).";
+            return;
+        }
+        ManufacturerCheck.IsChecked = true;
+        ManufacturerStatus.Text = $"{name} : {tool}, installé avec winget si besoin. Pilotes et firmwares, sans le BIOS.";
     }
 
     private async Task RunAdwCleanerAsync()
