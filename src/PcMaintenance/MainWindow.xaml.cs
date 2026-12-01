@@ -26,6 +26,8 @@ public partial class MainWindow : Window
     private string _updateUrl = Updater.ReleasesPage;
     private List<PcInspector.WindowsUpdateFailures.Failure> _failedUpdates = new();
 
+    private bool _manufacturerTool = true;
+
     /// <summary>Hauteur gardée pour le journal, même sur un petit écran de portable.</summary>
     public const double JournalMinHeight = 180;
 
@@ -443,7 +445,7 @@ public partial class MainWindow : Window
         StopButton.Content = "Arrêter après l'étape";
         CleanCheck.IsEnabled = !running;
         RepairCheck.IsEnabled = !running;
-        ManufacturerCheck.IsEnabled = !running;
+        ManufacturerCheck.IsEnabled = !running && _manufacturerTool;
         RefreshButton.IsEnabled = !running;
         WuCheck.IsEnabled = !running;
         WingetCheck.IsEnabled = !running;
@@ -486,19 +488,23 @@ public partial class MainWindow : Window
         _report.Step("Pilotes du constructeur", result.Summary);
     }
 
-    /// <summary>Coche l'étape des pilotes seulement sur un Dell, un HP ou un Lenovo, et affiche l'outil utilisé.</summary>
+    /// <summary>
+    /// Affiche l'outil prévu pour la marque. L'étape reste décochée par défaut (décision du 24/11/2026) : elle peut
+    /// durer longtemps. Sur une autre marque, elle est grisée : les pilotes passent par Windows Update.
+    /// </summary>
     private async Task ShowManufacturerAsync()
     {
         var name = await Task.Run(PcMaintenance.Preparation.Manufacturer.Read);
         var tool = PcMaintenance.Preparation.Manufacturer.ToolFor(name);
+        _manufacturerTool = tool is not null;
         if (tool is null)
         {
             ManufacturerCheck.IsChecked = false;
+            ManufacturerCheck.IsEnabled = false;
             ManufacturerStatus.Text = $"Pas d'outil prévu pour « {(name.Length == 0 ? "constructeur inconnu" : name)} » : les pilotes passent par Windows Update (étape 6).";
             return;
         }
-        ManufacturerCheck.IsChecked = true;
-        ManufacturerStatus.Text = $"{name} : {tool}, installé avec winget si besoin. Pilotes et firmwares, sans le BIOS.";
+        ManufacturerStatus.Text = $"{name} : {tool}, installé avec winget si besoin. Pilotes et firmwares, sans le BIOS. Souvent 15 à 45 minutes.";
     }
 
     private async Task RunAdwCleanerAsync()
