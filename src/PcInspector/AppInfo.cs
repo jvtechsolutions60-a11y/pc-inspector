@@ -87,10 +87,27 @@ public static class AppPaths
     {
         var name = string.IsNullOrWhiteSpace(client) ? "Sans nom" : client.Trim();
         foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '-');
+        // Nom limité : avec le nom du fichier, le chemin doit rester sous 260 caractères, sinon Windows, Edge et
+        // Acrobat n'ouvrent pas le fichier (« Impossible d'accéder à votre fichier », PC monté, 01/12/2026).
+        name = ShortName(name, MaxFolderName);
         var folder = Path.Combine(ReportsRoot, name, date.ToString("yyyy-MM-dd"));
         try { Directory.CreateDirectory(folder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ReportsRoot; }
         return folder;
+    }
+
+    internal const int MaxFolderName = 60;
+
+    /// <summary>
+    /// Raccourcit un nom trop long en gardant le début et la fin (numéro de série, date et heure sont à la fin) :
+    /// « PC monté · carte mère ASUSTeK… 200771433000747 ».
+    /// </summary>
+    public static string ShortName(string name, int max)
+    {
+        name = name.Trim();
+        if (name.Length <= max) return name;
+        var tail = Math.Min(max / 3, 24);
+        return name.Substring(0, max - tail - 1).TrimEnd() + "…" + name.Substring(name.Length - tail).TrimStart();
     }
 
     public static string EnsureFolder(string folder)

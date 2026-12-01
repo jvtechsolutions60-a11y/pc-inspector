@@ -171,8 +171,7 @@ public static class InspectorReport
     {
         var name = string.IsNullOrWhiteSpace(baseName) ? "Rapport" : baseName.Trim();
         foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '-');
-        if (name.Length > 120) name = name.Substring(0, 120).TrimEnd();
-        return name;
+        return AppPaths.ShortName(name, 120);
     }
 
     /// <summary>Emplacements essayés dans l'ordre : le dossier client, puis des dossiers que Windows laisse presque toujours écrire.</summary>
@@ -205,6 +204,7 @@ public static class InspectorReport
         try
         {
             Directory.CreateDirectory(folder);
+            fileName = FitPath(folder, fileName);
             var target = Path.Combine(folder, fileName);
             for (var i = 2; File.Exists(target) && i < 100; i++)
                 target = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(fileName)} ({i}){Path.GetExtension(fileName)}");
@@ -214,6 +214,18 @@ public static class InspectorReport
             return null;
         }
         catch (Exception ex) { return FirstLine(ex.Message); }
+    }
+
+    /// <summary>Longueur maximale d'un chemin de rapport : sous 260 avec de la marge pour « (2) » et « .pdf ».</summary>
+    internal const int MaxPath = 240;
+
+    /// <summary>Raccourcit le nom du fichier (en gardant la date et l'heure à la fin) pour que le chemin complet tienne.</summary>
+    internal static string FitPath(string folder, string fileName)
+    {
+        var ext = Path.GetExtension(fileName);
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var room = MaxPath - Path.Combine(folder, "x").Length + 1 - ext.Length;
+        return room >= 24 && stem.Length > room ? AppPaths.ShortName(stem, room) + ext : fileName;
     }
 
     private static string SafeText(ReportInfo info, IReadOnlyList<InfoSection> sections)

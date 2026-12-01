@@ -526,6 +526,7 @@ public partial class MainWindow : Window
         var folder = AppPaths.ClientFolder(string.IsNullOrWhiteSpace(info.Client) ? pcName : info.Client, info.Date);
         var baseName = $"Fiche-suivi_{pcName}_{info.Date:yyyy-MM-dd HH-mm}";
         foreach (var c in System.IO.Path.GetInvalidFileNameChars()) baseName = baseName.Replace(c, '-');
+        baseName = System.IO.Path.GetFileNameWithoutExtension(InspectorReport.FitPath(folder, baseName + ".html"));
         var path = System.IO.Path.Combine(folder, baseName + ".pdf");
         ShowStatus("Fiche de suivi : bilan du PC en cours…");
         try
