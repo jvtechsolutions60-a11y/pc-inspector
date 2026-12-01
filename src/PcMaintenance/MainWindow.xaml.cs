@@ -303,7 +303,6 @@ public partial class MainWindow : Window
         return head + "\n\n" + why
             + "\n\nRedémarrer le PC maintenant ?\n(Oui : redémarrage dans 5 secondes. Non : plus tard.)";
     }
-    }
 
     /// <summary>Relit l'état du PC et le note comme « Après » dans le rapport.</summary>
     private async Task RecordAfterAsync()
