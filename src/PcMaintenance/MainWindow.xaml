@@ -29,15 +29,18 @@
             </DockPanel>
         </Border>
 
-        <Grid Margin="22,16,22,18">
+        <Grid x:Name="MainGrid" Margin="22,16,22,18" SizeChanged="MainGrid_SizeChanged">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
+                <RowDefinition Height="*" MinHeight="180"/>
             </Grid.RowDefinitions>
 
+            <!-- Résumé et étapes : défilent sur un petit écran, pour que le journal reste toujours visible -->
+            <ScrollViewer x:Name="TopScroll" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Margin="0,0,0,16">
+            <StackPanel>
             <!-- Résumé rapide -->
-            <UniformGrid Grid.Row="0" Columns="5" Margin="0,0,-10,16">
+            <UniformGrid Columns="5" Margin="0,0,-10,16">
                 <Border Style="{StaticResource SummaryCard}">
                     <StackPanel>
                         <TextBlock Text="Windows 11" Style="{StaticResource CardTitle}"/>
@@ -76,7 +79,7 @@
             </UniformGrid>
 
             <!-- Étapes de la maintenance -->
-            <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,16" Padding="16,12">
+            <Border Style="{StaticResource Card}" Padding="16,12">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,0,0,0">
                         <Button x:Name="StartButton" Style="{StaticResource PrimaryButton}" Content="▶  Lancer la maintenance" Padding="14,8"
@@ -141,9 +144,11 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
+            </StackPanel>
+            </ScrollViewer>
 
             <!-- Journal -->
-            <DockPanel Grid.Row="2">
+            <DockPanel Grid.Row="1">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                     <Button DockPanel.Dock="Right" Content="Copier le journal" Padding="10,4" Click="CopyLog_Click"/>
                     <TextBlock Text="Journal" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center"/>

@@ -26,9 +26,22 @@ public partial class MainWindow : Window
     private string _updateUrl = Updater.ReleasesPage;
     private List<PcInspector.WindowsUpdateFailures.Failure> _failedUpdates = new();
 
+    /// <summary>Hauteur gardée pour le journal, même sur un petit écran de portable.</summary>
+    public const double JournalMinHeight = 180;
+
     public MainWindow()
     {
         InitializeComponent();
+        // Écran de portable (768 ou 900 pixels de haut) : la fenêtre ne dépasse pas la zone utile de l'écran.
+        var area = SystemParameters.WorkArea;
+        if (Height > area.Height) Height = area.Height;
+        if (Width > area.Width) Width = area.Width;
+    }
+
+    /// <summary>Le résumé et les étapes prennent au plus la place qui reste au-dessus du journal, puis défilent.</summary>
+    private void MainGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        TopScroll.MaxHeight = Math.Max(120, MainGrid.ActualHeight - JournalMinHeight);
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -265,13 +278,31 @@ public partial class MainWindow : Window
         catch (Exception ex) { Log("Relecture de l'état après la maintenance impossible : " + ex.Message); }
         await AutoReportAsync("fin de maintenance", _report.ToSections());
 
-        if (_rebootRequired || WindowsUpdate.IsRebootPending())
-        {
-            var answer = MessageBox.Show(this, "Un redémarrage est nécessaire pour finir les mises à jour.\n\nRedémarrer le PC maintenant ?",
-                Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-            if (answer == MessageBoxResult.Yes)
-                Process.Start(new ProcessStartInfo(PcInspector.AppPaths.SystemTool("shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true });
-        }
+        AskRestart(_stopRequested, _rebootRequired || WindowsUpdate.IsRebootPending());
+    }
+
+    /// <summary>Message de fin : maintenance terminée (ou arrêtée), et proposition de redémarrer le PC.</summary>
+    private void AskRestart(bool stopped, bool rebootNeeded)
+    {
+        var text = FinishMessage(stopped, rebootNeeded);
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        var answer = MessageBox.Show(this, text, Title, MessageBoxButton.YesNo,
+            rebootNeeded ? MessageBoxImage.Warning : MessageBoxImage.Information, MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes) { Log("Redémarrage remis à plus tard."); return; }
+        Log("Redémarrage du PC dans 5 secondes.");
+        Process.Start(new ProcessStartInfo(PcInspector.AppPaths.SystemTool("shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true });
+    }
+
+    internal static string FinishMessage(bool stopped, bool rebootNeeded)
+    {
+        var head = stopped ? "Maintenance arrêtée." : "Maintenance terminée.";
+        var why = rebootNeeded
+            ? "Un redémarrage est nécessaire pour finir les mises à jour."
+            : "Un redémarrage est conseillé pour finir proprement.";
+        return head + "\n\n" + why
+            + "\n\nRedémarrer le PC maintenant ?\n(Oui : redémarrage dans 5 secondes. Non : plus tard.)";
+    }
     }
 
     /// <summary>Relit l'état du PC et le note comme « Après » dans le rapport.</summary>
