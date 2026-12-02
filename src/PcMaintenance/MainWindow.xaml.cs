@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private List<PcInspector.WindowsUpdateFailures.Failure> _failedUpdates = new();
 
     private bool _manufacturerTool = true;
+    private bool _nvidiaGpu = true;
 
     /// <summary>Hauteur gardée pour le journal, même sur un petit écran de portable.</summary>
     public const double JournalMinHeight = 180;
@@ -54,6 +55,7 @@ public partial class MainWindow : Window
         PortableText.Visibility = AppPaths.IsPortable ? Visibility.Visible : Visibility.Collapsed;
         LoadPack();
         _ = ShowManufacturerAsync();
+        _ = ShowGpuAsync();
         _ = AnalyzeAsync();
         _ = CheckUpdateAsync();
         // Lancé depuis la clé USB : rapport de PC Inspector tout de suite, état du PC à l'arrivée.
@@ -246,7 +248,7 @@ public partial class MainWindow : Window
     private async void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (_running) return;
-        if (new[] { RestoreCheck, AdwCheck, CleanCheck, RepairCheck, ManufacturerCheck, WuCheck, WingetCheck, PackCheck }.All(c => c.IsChecked != true))
+        if (new[] { RestoreCheck, AdwCheck, CleanCheck, RepairCheck, ManufacturerCheck, GpuCheck, WuCheck, WingetCheck, PackCheck }.All(c => c.IsChecked != true))
         {
             MessageBox.Show(this, "Cocher au moins une étape.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
@@ -265,6 +267,7 @@ public partial class MainWindow : Window
             if (CleanCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Nettoyage du PC", RunCleanupAsync);
             if (RepairCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Réparer Windows", RunRepairAsync);
             if (ManufacturerCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilotes du constructeur", RunManufacturerAsync);
+            if (GpuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilote graphique NVIDIA", RunGpuDriverAsync);
             if (WuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mises à jour Windows", RunWindowsUpdateAsync);
             if (WingetCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mise à jour des logiciels", RunWingetAsync);
             if (PackCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Installation des logiciels", RunPackAsync);
@@ -446,6 +449,7 @@ public partial class MainWindow : Window
         CleanCheck.IsEnabled = !running;
         RepairCheck.IsEnabled = !running;
         ManufacturerCheck.IsEnabled = !running && _manufacturerTool;
+        GpuCheck.IsEnabled = !running && _nvidiaGpu;
         RefreshButton.IsEnabled = !running;
         WuCheck.IsEnabled = !running;
         WingetCheck.IsEnabled = !running;
@@ -501,10 +505,36 @@ public partial class MainWindow : Window
         {
             ManufacturerCheck.IsChecked = false;
             ManufacturerCheck.IsEnabled = false;
-            ManufacturerStatus.Text = $"Pas d'outil prévu pour « {(name.Length == 0 ? "constructeur inconnu" : name)} » : les pilotes passent par Windows Update (étape 6).";
+            ManufacturerStatus.Text = $"Pas d'outil prévu pour « {(name.Length == 0 ? "constructeur inconnu" : name)} » : les pilotes passent par Windows Update (étape 7).";
             return;
         }
         ManufacturerStatus.Text = $"{name} : {tool}, installé avec winget si besoin. Pilotes et firmwares, sans le BIOS. Souvent 15 à 45 minutes.";
+    }
+
+    private async Task RunGpuDriverAsync()
+    {
+        Log("--- Pilote graphique NVIDIA ---");
+        GpuStatus.Text = "En cours, 10 à 30 minutes selon la connexion (voir le journal)…";
+        var result = await NvidiaDriver.RunAsync(new Progress<string>(Log));
+        GpuStatus.Text = result.Summary;
+        if (result.Installed) _rebootRequired = true;
+        Log("Pilote graphique : " + result.Summary);
+        _report.Step("Pilote graphique NVIDIA", result.Summary);
+    }
+
+    /// <summary>Étape décochée par défaut ; grisée s'il n'y a pas de carte NVIDIA (AMD, Intel : Windows Update ou logiciel du fabricant).</summary>
+    private async Task ShowGpuAsync()
+    {
+        var gpu = await Task.Run(NvidiaDriver.Read);
+        _nvidiaGpu = gpu is not null;
+        if (gpu is null)
+        {
+            GpuCheck.IsChecked = false;
+            GpuCheck.IsEnabled = false;
+            GpuStatus.Text = "Pas de carte NVIDIA. Carte AMD : logiciel AMD Software ; carte Intel : Windows Update (étape 7).";
+            return;
+        }
+        GpuStatus.Text = $"{gpu.Name}, pilote {gpu.InstalledVersion ?? "inconnu"} : comparé au dernier Game Ready de nvidia.com, installé seulement s'il est plus récent (environ 700 Mo).";
     }
 
     private async Task RunAdwCleanerAsync()
