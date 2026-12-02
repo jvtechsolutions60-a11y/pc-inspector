@@ -47,7 +47,35 @@ internal static class NvidiaDriver
         return null;
     }
 
+    /// <summary>État affiché avant la maintenance : version installée et dernière version, sans rien installer.</summary>
+    public sealed record Status(Gpu Gpu, string? LatestDriver, string? AppInstalled, string? AppLatest)
+    {
+        public bool DriverOutdated => LatestDriver is not null && IsNewer(LatestDriver, Gpu.InstalledVersion);
+        public bool AppOutdated => AppInstalled is not null && AppLatest is not null && IsNewerApp(AppLatest, AppInstalled);
+    }
+
+    /// <summary>Lit la carte, puis demande à nvidia.com les dernières versions (quelques Ko). Null sans carte NVIDIA.</summary>
+    public static async Task<Status?> CheckAsync()
+    {
+        var gpu = await Task.Run(Read);
+        if (gpu is null) return null;
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+        string? driver = null, app = null;
+        try { driver = (await FindLatestAsync(gpu.Name, new Progress<string>()))?.Version; }
+        catch (Exception ex) when (ex is WebException or IOException) { }
+        try { app = (await FindLatestAppAsync())?.Version; }
+        catch (Exception ex) when (ex is WebException or IOException) { }
+        return new Status(gpu, driver, await Task.Run(InstalledAppVersion), app);
+    }
+
     public static async Task<Result> RunAsync(IProgress<string> log)
+    {
+        var driver = await RunDriverAsync(log);
+        var app = await RunAppAsync(log);
+        return new Result(driver.Summary + " " + app.Summary, driver.Installed || app.Installed);
+    }
+
+    private static async Task<Result> RunDriverAsync(IProgress<string> log)
     {
         var gpu = Read();
         if (gpu is null) return new Result("Pas de carte graphique NVIDIA : rien à faire.", false);
@@ -117,6 +145,111 @@ internal static class NvidiaDriver
             return new Result($"Pilote NVIDIA {gpu.InstalledVersion ?? "?"} → {after} installé (redémarrage conseillé).", true);
         }
         return new Result($"Pilote NVIDIA {offer.Version} : installation non confirmée (code {code?.ToString() ?? "?"}). Vérifier avec l'application NVIDIA.", false);
+    }
+
+    // ---------- NVIDIA App ----------
+
+    // Pas dans winget (NVIDIA App refuse de s'installer sans carte NVIDIA, donc les tests de winget échouent) :
+    // la dernière version est lue dans le lien de téléchargement de la page officielle.
+    private const string AppPage = "https://www.nvidia.com/en-us/software/nvidia-app/";
+    private static readonly System.Text.RegularExpressions.Regex AppLink = new(
+        @"https://us\.download\.nvidia\.com/nvapp/client/(?<v>\d+(?:\.\d+){1,3})/NVIDIA_app_v\k<v>\.exe",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>Version de NVIDIA App installée (programmes installés de Windows), ou null si absente.</summary>
+    public static string? InstalledAppVersion()
+    {
+        const string Uninstall = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+        foreach (var view in new[] { Microsoft.Win32.RegistryView.Registry64, Microsoft.Win32.RegistryView.Registry32 })
+        {
+            try
+            {
+                using var root = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, view);
+                using var key = root.OpenSubKey(Uninstall);
+                if (key is null) continue;
+                foreach (var name in key.GetSubKeyNames())
+                {
+                    using var app = key.OpenSubKey(name);
+                    var display = app?.GetValue("DisplayName") as string;
+                    if (display is null || !display.Trim().Equals("NVIDIA app", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (app!.GetValue("DisplayVersion") is string version && version.Length > 0) return version.Trim();
+                }
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        }
+        return null;
+    }
+
+    /// <summary>Dernière NVIDIA App annoncée sur la page officielle (version et adresse du .exe).</summary>
+    internal static Offer? ParseAppPage(string html)
+    {
+        Offer? best = null;
+        foreach (System.Text.RegularExpressions.Match m in AppLink.Matches(html ?? ""))
+        {
+            var offer = new Offer(m.Groups["v"].Value, m.Value);
+            if (best is null || IsNewerApp(offer.Version, best.Version)) best = offer;
+        }
+        return best;
+    }
+
+    /// <summary>Comparaison de versions à points (11.0.8.299 &gt; 11.0.7.237).</summary>
+    internal static bool IsNewerApp(string offered, string? installed) =>
+        Version.TryParse(offered, out var o) && (!Version.TryParse(installed ?? "", out var i) || o > i);
+
+    private static async Task<Offer?> FindLatestAppAsync()
+    {
+        using var client = new WebClient();
+        client.Headers[HttpRequestHeader.UserAgent] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PC Maintenance";
+        client.Encoding = System.Text.Encoding.UTF8;
+        return ParseAppPage(await client.DownloadStringTaskAsync(AppPage));
+    }
+
+    private static async Task<Result> RunAppAsync(IProgress<string> log)
+    {
+        var installed = InstalledAppVersion();
+        if (installed is null) return new Result("NVIDIA App absente : rien à faire.", false);
+        Offer? offer;
+        try { offer = await FindLatestAppAsync(); }
+        catch (Exception ex) when (ex is WebException or IOException)
+        {
+            return new Result("NVIDIA App : page NVIDIA injoignable (" + ex.Message + ").", false);
+        }
+        if (offer is null) return new Result($"NVIDIA App {installed} : dernière version introuvable sur nvidia.com.", false);
+        log.Report($"NVIDIA App : installée {installed}, dernière {offer.Version}");
+        if (!IsNewerApp(offer.Version, installed)) return new Result($"NVIDIA App {installed} déjà à jour.", false);
+
+        var exe = Path.Combine(AppPaths.EnsureFolder(AppPaths.WorkFolder), $"nvidia-app-{offer.Version}.exe");
+        try
+        {
+            var part = exe + ".part";
+            TryDelete(part);
+            log.Report($"Téléchargement de NVIDIA App {offer.Version}…");
+            await DownloadAsync(offer.DownloadUrl, part, log);
+            if (!SignedByNvidia(part)) { TryDelete(part); return new Result("NVIDIA App : fichier reçu non signé par NVIDIA, pas installée.", false); }
+            TryDelete(exe);
+            File.Move(part, exe);
+        }
+        catch (Exception ex) when (ex is WebException or IOException or UnauthorizedAccessException)
+        {
+            TryDelete(exe + ".part");
+            return new Result("NVIDIA App : téléchargement impossible (" + ex.Message + ").", false);
+        }
+
+        log.Report("Installation silencieuse de NVIDIA App…");
+        var code = await Task.Run<int?>(() =>
+        {
+            try
+            {
+                using var process = Process.Start(new ProcessStartInfo(exe, "-s -noreboot -noeula") { UseShellExecute = false, CreateNoWindow = true })!;
+                return process.WaitForExit((int)TimeSpan.FromMinutes(20).TotalMilliseconds) ? process.ExitCode : null;
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { log.Report("Lancement impossible : " + ex.Message); return -1; }
+        });
+        TryDelete(exe);
+        var after = InstalledAppVersion();
+        return after is not null && !IsNewerApp(offer.Version, after)
+            ? new Result($"NVIDIA App {installed} → {after}.", true)
+            : new Result($"NVIDIA App {offer.Version} : installation non confirmée (code {code?.ToString() ?? "?"}), à faire depuis l'application.", false);
     }
 
     private static async Task<Offer?> FindLatestAsync(string gpuName, IProgress<string> log)

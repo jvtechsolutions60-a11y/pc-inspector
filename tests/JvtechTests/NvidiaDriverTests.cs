@@ -54,4 +54,37 @@ public class NvidiaDriverTests
     {
         Assert.AreEqual(newer, NvidiaDriver.IsNewer(offered, installed));
     }
+
+    [TestMethod]
+    public void NvidiaApp_DerniereVersionLueSurLaPage()
+    {
+        const string html = "<a href=\"https://us.download.nvidia.com/nvapp/client/11.0.7.237/NVIDIA_app_v11.0.7.237.exe\">ancienne</a>"
+            + "<a href=\"https://us.download.nvidia.com/nvapp/client/11.0.8.299/NVIDIA_app_v11.0.8.299.exe\">Télécharger</a>";
+        var offer = NvidiaDriver.ParseAppPage(html)!;
+        Assert.AreEqual("11.0.8.299", offer.Version);
+        Assert.AreEqual("https://us.download.nvidia.com/nvapp/client/11.0.8.299/NVIDIA_app_v11.0.8.299.exe", offer.DownloadUrl);
+        Assert.IsNull(NvidiaDriver.ParseAppPage("<html>rien</html>"));
+        Assert.IsNull(NvidiaDriver.ParseAppPage("https://exemple.fr/nvapp/client/11.0.8.299/NVIDIA_app_v11.0.8.299.exe"));
+    }
+
+    [DataTestMethod]
+    [DataRow("11.0.8.299", "11.0.7.237", true)]
+    [DataRow("11.0.8.299", "11.0.8.299", false)]
+    [DataRow("11.0.7.237", "11.0.10.1", false)]
+    [DataRow("11.0.8.299", null, true)]
+    public void NvidiaApp_Comparaison(string offered, string? installed, bool newer)
+    {
+        Assert.AreEqual(newer, NvidiaDriver.IsNewerApp(offered, installed));
+    }
+
+    [TestMethod]
+    public void Etat_AJourOuPas()
+    {
+        var gpu = new NvidiaDriver.Gpu("NVIDIA GeForce RTX 4070", "566.36");
+        Assert.IsTrue(new NvidiaDriver.Status(gpu, "621.47", "11.0.7.237", "11.0.8.299").DriverOutdated);
+        Assert.IsTrue(new NvidiaDriver.Status(gpu, "621.47", "11.0.7.237", "11.0.8.299").AppOutdated);
+        Assert.IsFalse(new NvidiaDriver.Status(gpu, "566.36", "11.0.8.299", "11.0.8.299").DriverOutdated);
+        Assert.IsFalse(new NvidiaDriver.Status(gpu, "566.36", "11.0.8.299", "11.0.8.299").AppOutdated);
+        Assert.IsFalse(new NvidiaDriver.Status(gpu, null, null, "11.0.8.299").AppOutdated, "NVIDIA App absente : rien à proposer");
+    }
 }

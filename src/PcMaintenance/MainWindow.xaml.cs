@@ -267,7 +267,7 @@ public partial class MainWindow : Window
             if (CleanCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Nettoyage du PC", RunCleanupAsync);
             if (RepairCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Réparer Windows", RunRepairAsync);
             if (ManufacturerCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilotes du constructeur", RunManufacturerAsync);
-            if (GpuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilote graphique NVIDIA", RunGpuDriverAsync);
+            if (GpuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilote graphique NVIDIA et NVIDIA App", RunGpuDriverAsync);
             if (WuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mises à jour Windows", RunWindowsUpdateAsync);
             if (WingetCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mise à jour des logiciels", RunWingetAsync);
             if (PackCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Installation des logiciels", RunPackAsync);
@@ -513,28 +513,50 @@ public partial class MainWindow : Window
 
     private async Task RunGpuDriverAsync()
     {
-        Log("--- Pilote graphique NVIDIA ---");
+        Log("--- Pilote graphique NVIDIA et NVIDIA App ---");
         GpuStatus.Text = "En cours, 10 à 30 minutes selon la connexion (voir le journal)…";
         var result = await NvidiaDriver.RunAsync(new Progress<string>(Log));
         GpuStatus.Text = result.Summary;
         if (result.Installed) _rebootRequired = true;
         Log("Pilote graphique : " + result.Summary);
-        _report.Step("Pilote graphique NVIDIA", result.Summary);
+        _report.Step("Pilote graphique NVIDIA et NVIDIA App", result.Summary);
     }
 
-    /// <summary>Étape décochée par défaut ; grisée s'il n'y a pas de carte NVIDIA (AMD, Intel : Windows Update ou logiciel du fabricant).</summary>
+    /// <summary>
+    /// Avant de cocher : version installée et dernière version du pilote NVIDIA et de NVIDIA App (lues sur nvidia.com).
+    /// L'étape reste décochée par défaut ; elle est grisée sans carte NVIDIA.
+    /// </summary>
     private async Task ShowGpuAsync()
     {
-        var gpu = await Task.Run(NvidiaDriver.Read);
-        _nvidiaGpu = gpu is not null;
-        if (gpu is null)
+        GpuStatus.Text = "Recherche de la carte graphique et du dernier pilote NVIDIA…";
+        NvidiaDriver.Status? status;
+        try { status = await NvidiaDriver.CheckAsync(); }
+        catch (Exception ex) { GpuStatus.Text = "Vérification impossible : " + ex.Message; return; }
+        _nvidiaGpu = status is not null;
+        if (status is null)
         {
             GpuCheck.IsChecked = false;
             GpuCheck.IsEnabled = false;
             GpuStatus.Text = "Pas de carte NVIDIA. Carte AMD : logiciel AMD Software ; carte Intel : Windows Update (étape 7).";
             return;
         }
-        GpuStatus.Text = $"{gpu.Name}, pilote {gpu.InstalledVersion ?? "inconnu"} : comparé au dernier Game Ready de nvidia.com, installé seulement s'il est plus récent (environ 700 Mo).";
+        GpuStatus.Text = GpuSummary(status);
+        GpuStatus.Foreground = (Brush)FindResource(status.DriverOutdated || status.AppOutdated ? "WarningBrush"
+            : status.LatestDriver is null ? "MutedTextBrush" : "OkBrush");
+    }
+
+    internal static string GpuSummary(NvidiaDriver.Status s)
+    {
+        var installed = s.Gpu.InstalledVersion ?? "inconnu";
+        var driver = s.LatestDriver is null
+            ? $"Pilote {installed} (dernière version introuvable sur nvidia.com)"
+            : s.DriverOutdated ? $"Pilote {installed} : le {s.LatestDriver} est disponible, à cocher"
+            : $"Pilote {installed} : à jour";
+        var app = s.AppInstalled is null ? "NVIDIA App absente"
+            : s.AppLatest is null ? $"NVIDIA App {s.AppInstalled}"
+            : s.AppOutdated ? $"NVIDIA App {s.AppInstalled} : la {s.AppLatest} est disponible"
+            : $"NVIDIA App {s.AppInstalled} : à jour";
+        return $"{s.Gpu.Name}. {driver}. {app}.";
     }
 
     private async Task RunAdwCleanerAsync()
