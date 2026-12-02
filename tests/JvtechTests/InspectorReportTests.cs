@@ -102,6 +102,22 @@ public class InspectorReportTests
         Assert.AreEqual(120, InspectorReport.FileName(new string('x', 300)).Length);
     }
 
+    /// <summary>PC monté sans client (01/12/2026) : le chemin dépassait 260 caractères et le PDF ne s'ouvrait pas.</summary>
+    [TestMethod]
+    public void CheminTropLong_RaccourciEnGardantSerieEtHeure()
+    {
+        const string pc = "PC monté · carte mère ASUSTeK COMPUTER INC. ROG STRIX Z490-E GAMING 200771433000747 (carte mère)";
+        var dossierClient = inspector::PcInspector.AppPaths.ShortName(pc, inspector::PcInspector.AppPaths.MaxFolderName);
+        Assert.IsTrue(dossierClient.Length <= 60);
+        StringAssert.Contains(dossierClient, "(carte mère)");
+
+        var folder = Path.Combine(@"C:\Users\PC1\Documents\JVTECH\Rapports", dossierClient, "2026-12-01");
+        var name = InspectorReport.FitPath(folder, InspectorReport.FileName("Rapport_" + pc + "_2026-12-01 09-02") + ".html");
+        Assert.IsTrue(Path.Combine(folder, Path.ChangeExtension(name, ".pdf")).Length <= InspectorReport.MaxPath);
+        StringAssert.EndsWith(name, "2026-12-01 09-02.html", "date et heure gardées entières");
+        StringAssert.StartsWith(name, "Rapport_PC monté");
+    }
+
     [TestMethod]
     public void LesPartiesDuRapport_SansTestDeDebitNiPerformances()
     {

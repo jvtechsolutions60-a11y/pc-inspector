@@ -128,8 +128,12 @@ internal static class CommandLine
                 Log("Rapport PC Inspector : analyse du PC…");
                 var sections = report.ToSections(options.DryRun ? "Maintenance du PC (simulation)" : "Maintenance du PC");
                 sections.AddRange(await PcInspector.Report.InspectorReport.CollectAsync(PcInspector.Report.InspectorReport.Collectors()));
+                info.ReportId = ReportInfo.NewReportId(SerialForId(), info.Date);
                 ReportWriter.Write(path, info, sections);
-                Log("Rapport : " + path);
+                Log($"Rapport {info.ReportId} : " + path);
+                // Copie au serveur JVTECH si envoi.ini est réglé ; sinon gardée en attente pour le prochain lancement.
+                ReportUpload.Queue(info.ReportId, path);
+                if (await ReportUpload.SendPendingAsync() is { } sent) Log("Envoi des rapports : " + sent.Summary);
             }
         }
         catch (Exception ex)
@@ -215,7 +219,7 @@ internal static class CommandLine
         try
         {
             var agent = WindowsUpdate.Create();
-            var updates = agent.Search();
+            var updates = agent.Search(withDrivers: true);
             if (updates.Count == 0) return ("Windows est à jour.", true, false);
             int installed = 0, failed = 0;
             var reboot = false;
@@ -248,7 +252,7 @@ internal static class CommandLine
     {
         var wu = await Task.Run(() =>
         {
-            try { return WindowsUpdate.Create().Search().Count.ToString(); }
+            try { return WindowsUpdate.Create().Search(withDrivers: true).Count.ToString(); }
             catch (Exception ex) when (WindowsUpdate.IsExpected(ex)) { return "?"; }
         });
         var winget = await Winget.ListAsync();
@@ -346,6 +350,12 @@ Exemple PowerShell :
     {
         try { Console.WriteLine(line); }
         catch (IOException) { /* pas de console : le journal suffit */ }
+    }
+
+    private static string SerialForId()
+    {
+        try { return PcInspector.Collectors.MachineIdentity.Serial(); }
+        catch (Exception) { return ""; }
     }
 
     private static bool IsAdministrator()

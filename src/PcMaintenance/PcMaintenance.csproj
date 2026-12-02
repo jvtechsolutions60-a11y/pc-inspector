@@ -46,6 +46,9 @@
     <Compile Include="..\PcInspector\Report\ReportWriter.cs" Link="Shared\ReportWriter.cs" />
     <!-- Rapport complet de PC Inspector (toutes ses parties, sans sa fenêtre), fait automatiquement -->
     <Compile Include="..\PcInspector\Report\InspectorReport.cs" Link="Shared\InspectorReport.cs" />
+    <!-- Copie de chaque rapport envoyée au serveur JVTECH (envoi.ini), avec nouvel essai si l'envoi échoue -->
+    <Compile Include="..\PcInspector\Report\ReportUpload.cs" Link="Shared\ReportUpload.cs" />
+    <Compile Include="..\PcInspector\Report\GoogleDrive.cs" Link="Shared\GoogleDrive.cs" />
     <Compile Include="..\PcInspector\Collectors\*.cs" Link="Shared\Collectors\%(Filename)%(Extension)" />
     <Compile Include="..\PcInspector\Models\*.cs" Link="Shared\Models\%(Filename)%(Extension)" />
     <Compile Include="..\PcInspector\Report\PdfPrinter.cs" Link="Shared\PdfPrinter.cs" />
@@ -70,5 +73,14 @@
   <!-- Empreinte des scripts de Win11Debloat (audit I09), passée par la CI : -p:Win11DebloatSha256=... -->
   <ItemGroup>
     <AssemblyMetadata Include="Win11DebloatSha256" Value="$(Win11DebloatSha256)" />
+  </ItemGroup>
+  <!-- Boîte de dépôt des rapports (ReportUpload, deploy/boite-depot-google). L'adresse n'est pas secrète. La clé de
+       dépôt est passée par la CI depuis le secret GitHub DEPOT_CLE (-p:DepotCle=...) : jamais dans le code. -->
+  <PropertyGroup>
+    <DepotAdresse Condition="'$(DepotAdresse)' == ''">https://script.google.com/macros/s/AKfycbx_aT62B7sLXSphYCNwkJCfAevTozcG5_Qgkvn6pXcsqaS_jxXX0uVnl8exGrwLn1IjxA/exec</DepotAdresse>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="DepotAdresse" Value="$(DepotAdresse)" />
+    <AssemblyMetadata Include="DepotCle" Value="$(DepotCle)" />
   </ItemGroup>
 </Project>
