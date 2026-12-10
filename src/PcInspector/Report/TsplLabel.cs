@@ -226,25 +226,25 @@ public static class TsplLabel
         Place(canvas, header, FrameLeft, FrameTop);
 
         const double left = 62, width = 738;
-        // Titre sur deux lignes : chacune réduite si elle est trop longue, jamais coupée.
-        Place(canvas, Fit(Text(content.Title.Trim(), 46, FontWeights.Bold, Brushes.Black, TextAlignment.Left), width, 62), left, 134);
-        Place(canvas, Fit(Text(content.Subtitle.Trim(), 38, FontWeights.Bold, Brushes.Black, TextAlignment.Left), width, 52), left, 198);
-        Place(canvas, Rule(width), left, 262);
+        // Étiquette de stock : seulement le titre et les composants, en gros pour se lire de loin (demande du 10/12).
+        Place(canvas, Fit(Text(content.Title.Trim(), 58, FontWeights.Bold, Brushes.Black, TextAlignment.Left), width, 78), left, 136);
+        Place(canvas, Fit(Text(content.Subtitle.Trim(), 48, FontWeights.Bold, Brushes.Black, TextAlignment.Left), width, 66), left, 216);
+        Place(canvas, Rule(width), left, 292);
 
-        // Tableau des composants, réduit s'il ne tient pas.
+        // Tableau des composants, réduit seulement s'il ne tient pas dans le cadre.
         var grid = new Grid { Width = width };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(186) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(228) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         string? previous = null;
         foreach (var (label, value) in content.Rows)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var row = grid.RowDefinitions.Count - 1;
-            var name = Text(label == previous ? "" : label, 25, FontWeights.Bold, Brushes.Black, TextAlignment.Left);
-            name.Margin = new Thickness(0, 0, 8, 12);
-            var text = Text(value, 25, FontWeights.SemiBold, Brushes.Black, TextAlignment.Left);
+            var name = Text(label == previous ? "" : label, 33, FontWeights.Bold, Brushes.Black, TextAlignment.Left);
+            name.Margin = new Thickness(0, 0, 8, 18);
+            var text = Text(value, 33, FontWeights.SemiBold, Brushes.Black, TextAlignment.Left);
             text.TextWrapping = TextWrapping.Wrap;
-            text.Margin = new Thickness(0, 0, 0, 12);
+            text.Margin = new Thickness(0, 0, 0, 18);
             Grid.SetRow(name, row);
             Grid.SetRow(text, row);
             Grid.SetColumn(text, 1);
@@ -252,20 +252,7 @@ public static class TsplLabel
             grid.Children.Add(text);
             previous = label;
         }
-        Place(canvas, Fit(grid, width, 600), left, 282);
-        Place(canvas, Rule(width), left, 890);
-
-        // Bas de l'étiquette : date, référence à écrire à la main, garantie ; le QR code facultatif est ajouté par l'imprimante à droite.
-        var bottom = Stack(
-            Text($"Contrôlé le {content.Date:dd/MM/yyyy}", 30, FontWeights.Bold, Brushes.Black, TextAlignment.Left),
-            Text("Réf. stock : ____________", 25, FontWeights.SemiBold, Brushes.Black, TextAlignment.Left),
-            Text("Garantie légale de conformité : 2 ans", 25, FontWeights.SemiBold, Brushes.Black, TextAlignment.Left));
-        foreach (FrameworkElement child in bottom.Children) child.Margin = new Thickness(0, 0, 0, 10);
-        Place(canvas, Fit(bottom, string.IsNullOrWhiteSpace(qrText) ? width : QrX - left - 16, 200), left, 912);
-
-        var footer = Text("Une équipe à votre écoute · jvtechsolutions.fr", 27, FontWeights.Bold, Brushes.Black, TextAlignment.Center);
-        footer.Width = width;
-        Place(canvas, Fit(footer, width, 44), left, 1124);
+        Place(canvas, Fit(grid, width, FrameTop + FrameHeight - 24 - 318), left, 318);
 
         canvas.Measure(new Size(WidthDots, HeightDots));
         canvas.Arrange(new Rect(0, 0, WidthDots, HeightDots));
