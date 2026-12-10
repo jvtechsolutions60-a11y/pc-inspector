@@ -29,13 +29,19 @@ public sealed class ListingSpecs
     public bool IsCustomBuild { get; private set; }
     public string Cpu { get; private set; } = "";
     public string CpuDetail { get; private set; } = "";
+    public int CpuCores { get; private set; }
+    public int CpuThreads { get; private set; }
     public string Board { get; private set; } = "";
     public string Ram { get; private set; } = "";
     public string RamShort { get; private set; } = "";
+    /// <summary>« 32 Go DDR4 (2 × 16 Go) », sans la fréquence : pour l'étiquette.</summary>
+    public string RamLabel { get; private set; } = "";
     public List<string> Ramsticks { get; } = new();
     public List<string> Gpus { get; } = new();
     public string GpuShort { get; private set; } = "";
     public List<string> Disks { get; } = new();
+    /// <summary>« SSD SATA 1 To (Crucial MX500) - bon » : pour l'étiquette.</summary>
+    public List<string> LabelDisks { get; } = new();
     public string StorageShort { get; private set; } = "";
     public string Screen { get; private set; } = "";
     public string Battery { get; private set; } = "";
@@ -90,8 +96,8 @@ public sealed class ListingSpecs
         var cpu = Wmi.Query("SELECT Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed FROM Win32_Processor").FirstOrDefault();
         Cpu = LabelWriter.Shorten(cpu?.Str("Name")) ?? "";
         var parts = new List<string>();
-        if (cpu?.ULong("NumberOfCores") is > 0 and var cores) parts.Add($"{cores} cœurs");
-        if (cpu?.ULong("NumberOfLogicalProcessors") is > 0 and var threads) parts.Add($"{threads} threads");
+        if (cpu?.ULong("NumberOfCores") is > 0 and var cores) { parts.Add($"{cores} cœurs"); CpuCores = (int)cores.Value; }
+        if (cpu?.ULong("NumberOfLogicalProcessors") is > 0 and var threads) { parts.Add($"{threads} threads"); CpuThreads = (int)threads.Value; }
         if (cpu?.ULong("MaxClockSpeed") is > 0 and var mhz && !Cpu.Contains("GHz")) parts.Add($"{mhz / 1000.0:0.0#} GHz");
         CpuDetail = string.Join(", ", parts);
     }
@@ -107,6 +113,7 @@ public sealed class ListingSpecs
         var layout = sizes.Distinct().Count() == 1 ? $"{sizes.Count} × {sizes[0]} Go" : string.Join(" + ", sizes.Select(g => $"{g} Go"));
         RamShort = $"{Math.Round(total / Gb)} Go" + (type is null ? "" : " " + type);
         Ram = RamShort + (speed is > 0 ? $" {speed} MHz" : "") + $" ({layout})";
+        RamLabel = RamShort + $" ({layout})";
         foreach (var group in modules.GroupBy(m => $"{Clean(m.Str("Manufacturer"))} {Clean(m.Str("PartNumber"))}".Trim()).Where(g => g.Key.Length > 0))
             Ramsticks.Add((group.Count() > 1 ? $"{group.Count()} × " : "") + group.Key);
     }
@@ -140,6 +147,9 @@ public sealed class ListingSpecs
             var wear = reliability.TryGetValue(disk.Str("DeviceId") ?? "", out var w) && w is > 0 and <= 100 ? $"usure {w} %" : null;
             var state = string.Join(", ", new[] { health, wear }.Where(x => x is not null));
             Disks.Add($"{type} {size} ({disk.Str("FriendlyName")?.Trim()})" + (state.Length > 0 ? $", {state}" : ""));
+            var shortHealth = disk.ULong("HealthStatus") switch { 0 => "bon", 1 => "à surveiller", 2 => "défaillant", _ => null };
+            var name = DiskName(disk.Str("FriendlyName"));
+            LabelDisks.Add($"{type} {size}" + (name.Length > 0 ? $" ({name})" : "") + (shortHealth is null ? "" : " - " + shortHealth));
             sizes.Add($"{(type == "HDD" ? "HDD" : "SSD")} {size}");
         }
         StorageShort = string.Join(" + ", sizes);
@@ -238,9 +248,20 @@ public sealed class ListingSpecs
         return lines;
     }
 
+    /// <summary>Titre de l'étiquette sur deux lignes : « PC fixe i7-10700K » puis « RTX 5060 Ti 8 Go · 32 Go ».</summary>
+    public (string Line1, string Line2) LabelTitle()
+    {
+        var model = IsCustomBuild || Model.Length == 0 ? Kind : $"{Kind} {Model}";
+        var cpu = Cpu.Replace("Intel Core ", "").Replace("AMD ", "").Replace("Processor", "").Trim();
+        var gpu = GpuShort.Replace("NVIDIA GeForce ", "").Replace("AMD Radeon ", "Radeon ").Trim();
+        var ram = string.Join(" ", RamShort.Split(' ').Take(2));
+        return (string.Join(" ", new[] { model, cpu }.Where(p => p.Length > 0)),
+                string.Join(" · ", new[] { gpu, ram }.Where(p => p.Length > 0)));
+    }
+
     /// <summary>
-    /// Lignes de l'étiquette 105 × 149 mm : plus courtes que l'annonce (pas de barrettes ni de boîtier),
-    /// l'état de chaque disque est gardé.
+    /// Lignes de l'étiquette 105 × 149 mm, une ligne par valeur : processeur sans la fréquence, carte mère avec la marque courte,
+    /// mémoire sans la fréquence, disques avec leur nom commercial et leur état.
     /// </summary>
     public List<(string Label, string Value)> LabelRows()
     {
@@ -250,16 +271,56 @@ public sealed class ListingSpecs
             if (!string.IsNullOrWhiteSpace(value)) rows.Add((label, value!.Trim()));
         }
         if (!IsCustomBuild) Row("Modèle", Model);
-        Row("Processeur", Cpu + (CpuDetail.Length > 0 ? $" ({CpuDetail})" : ""));
-        if (IsCustomBuild || !IsLaptop) Row("Carte mère", Board);
-        Row("Mémoire", Ram);
+        Row("Processeur", Cpu + (CpuCores > 0 && CpuThreads > 0 ? $" ({CpuCores} c. / {CpuThreads} th.)" : ""));
+        if (IsCustomBuild || !IsLaptop) Row("Carte mère", ShortBrand(Board));
+        Row("Mémoire", RamLabel);
         Row("Graphique", string.Join(" + ", Gpus));
-        foreach (var disk in Disks) Row("Stockage", disk);
+        foreach (var disk in LabelDisks) Row("Stockage", disk);
         Row("Écran", Screen);
         Row("Batterie", Battery);
         Row("Réseau", string.Join(", ", Connectivity.Select(c => Regex.Replace(c, @" \(.*\)$", ""))));
         Row("Système", Windows);
         return rows;
+    }
+
+    /// <summary>Raison sociale du fabricant remplacée par la marque : « ASUSTeK COMPUTER INC. ROG STRIX » → « ASUS ROG STRIX ».</summary>
+    public static string ShortBrand(string? text)
+    {
+        var s = (text ?? "").Trim();
+        var brands = new (string Pattern, string Brand)[]
+        {
+            (@"^ASUSTeK COMPUTER INC\.?", "ASUS"), (@"^ASUSTeK Computer Inc\.?", "ASUS"),
+            (@"^Micro-Star International Co\.?,? ?Ltd\.?", "MSI"), (@"^Gigabyte Technology Co\.?,? ?Ltd\.?", "Gigabyte"),
+            (@"^ASRock\b", "ASRock"), (@"^Hewlett-Packard\b", "HP"), (@"^Dell Inc\.?", "Dell"), (@"^LENOVO\b", "Lenovo"),
+            (@"^Acer Inc\.?", "Acer"), (@"^Intel Corporation\b", "Intel"),
+        };
+        foreach (var (pattern, brand) in brands)
+        {
+            var m = Regex.Match(s, pattern, RegexOptions.IgnoreCase);
+            if (m.Success) return Regex.Replace(brand + s.Substring(m.Length), @"\s+", " ").Trim();
+        }
+        return s;
+    }
+
+    /// <summary>Nom commercial d'un disque à partir de sa référence : « CT1000MX500SSD1 » → « Crucial MX500 ».</summary>
+    public static string DiskName(string? friendlyName)
+    {
+        var n = Regex.Replace((friendlyName ?? "").Trim(), @"\s+", " ");
+        if (n.Length == 0) return "";
+        Match m;
+        if ((m = Regex.Match(n, @"^CT\d+(MX500|BX500|MX300|BX300|P1|P2|P3|P5|T500|T700)", RegexOptions.IgnoreCase)).Success) return "Crucial " + m.Groups[1].Value.ToUpperInvariant();
+        if ((m = Regex.Match(n, @"^Samsung (?:SSD )?(\d{3,4} (?:EVO Plus|EVO|PRO|QVO)|PM\d+\w*)", RegexOptions.IgnoreCase)).Success) return "Samsung " + m.Groups[1].Value;
+        if (n.ToUpperInvariant().StartsWith("KINGSTON SA400")) return "Kingston A400";
+        if (n.StartsWith("KINGSTON", StringComparison.OrdinalIgnoreCase)) return "Kingston";
+        if (n.StartsWith("SanDisk", StringComparison.OrdinalIgnoreCase)) return "SanDisk";
+        if (Regex.IsMatch(n, @"^WDC ?WDS", RegexOptions.IgnoreCase)) return "WD";
+        if (Regex.IsMatch(n, @"^WDC ?WD\d", RegexOptions.IgnoreCase)) return "Western Digital";
+        if (Regex.IsMatch(n, @"^ST\d+", RegexOptions.IgnoreCase)) return "Seagate";
+        if (Regex.IsMatch(n, @"^(TOSHIBA|KBG|KXG|THNSN)", RegexOptions.IgnoreCase)) return "Toshiba / Kioxia";
+        if (Regex.IsMatch(n, @"^(HFS|HFM|SK ?hynix)", RegexOptions.IgnoreCase)) return "SK hynix";
+        // Taille souvent recopiée dans le nom (« 1TB ») : inutile, elle est déjà affichée.
+        var cleaned = Regex.Replace(n, @"\b\d+(\.\d+)? ?(GB|TB|G|T)\b", "", RegexOptions.IgnoreCase).Replace(" SSD", "").Trim();
+        return cleaned.Length > 28 ? cleaned.Substring(0, 28).Trim() : cleaned;
     }
 
     public string Description(ListingExtras extras, string? title = null)

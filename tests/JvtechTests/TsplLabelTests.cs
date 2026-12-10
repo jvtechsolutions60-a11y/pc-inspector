@@ -105,4 +105,28 @@ public class TsplLabelTests
         StringAssert.StartsWith(after, "\r\nQRCODE 606,905,L,6,A,0,\"https://jvtechsolutions.fr\"\r\n");
         StringAssert.EndsWith(text, "PRINT 1,1\r\n");
     }
+
+    [DataTestMethod]
+    [DataRow("CT1000MX500SSD1", "Crucial MX500")]
+    [DataRow("Samsung SSD 860 QVO 1TB", "Samsung 860 QVO")]
+    [DataRow("Samsung SSD 970 EVO Plus 1TB", "Samsung 970 EVO Plus")]
+    [DataRow("Force MP510", "Force MP510")]
+    [DataRow("SanDisk SDSSDA240G", "SanDisk")]
+    [DataRow("KINGSTON SA400S37240G", "Kingston A400")]
+    [DataRow("ST1000DM010-2EP102", "Seagate")]
+    [DataRow("WD Blue SN570 1TB", "WD Blue SN570")]
+    public void Disque_NomCommercial(string reference, string expected)
+    {
+        Assert.AreEqual(expected, ListingSpecs.DiskName(reference));
+    }
+
+    [DataTestMethod]
+    [DataRow("ASUSTeK COMPUTER INC. ROG STRIX Z490-E GAMING", "ASUS ROG STRIX Z490-E GAMING")]
+    [DataRow("Micro-Star International Co., Ltd. B450 TOMAHAWK", "MSI B450 TOMAHAWK")]
+    [DataRow("Gigabyte Technology Co., Ltd. B550M DS3H", "Gigabyte B550M DS3H")]
+    [DataRow("ASRock B450M Pro4", "ASRock B450M Pro4")]
+    public void CarteMere_MarqueCourte(string board, string expected)
+    {
+        Assert.AreEqual(expected, ListingSpecs.ShortBrand(board));
+    }
 }

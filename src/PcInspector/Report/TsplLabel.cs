@@ -121,6 +121,8 @@ public static class TsplLabel
     public sealed class Content
     {
         public string Title { get; set; } = "";
+        /// <summary>Deuxième ligne du titre, un peu plus petite (« RTX 5060 Ti 8 Go · 32 Go »).</summary>
+        public string Subtitle { get; set; } = "";
         public List<(string Label, string Value)> Rows { get; set; } = new();
         public DateTime Date { get; set; } = DateTime.Now;
     }
@@ -169,7 +171,8 @@ public static class TsplLabel
                 // Pixel transparent = blanc.
                 var alpha = bgra[i + 3];
                 var luminance = (bgra[i] * 0.114 + bgra[i + 1] * 0.587 + bgra[i + 2] * 0.299) + (255 - alpha);
-                var white = luminance >= 128;
+                // Seuil haut : les bords gris des lettres deviennent noirs, les traits sortent plus épais sur la tête thermique.
+                var white = luminance >= 200;
                 if (white) packed[y * rowBytes + x / 8] |= (byte)(0x80 >> (x % 8));
             }
             // Bits de remplissage en bout de ligne : blancs.
@@ -204,8 +207,7 @@ public static class TsplLabel
     private static FrameworkElement Render(Content content, string qrText)
     {
         var canvas = new Canvas { Width = WidthDots, Height = HeightDots, Background = Brushes.White };
-        TextOptions.SetTextRenderingMode(canvas, TextRenderingMode.Aliased);
-        TextOptions.SetTextFormattingMode(canvas, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(canvas, TextRenderingMode.Grayscale);
 
         // Cadre arrondi et bandeau noir.
         Place(canvas, new Border
@@ -218,17 +220,15 @@ public static class TsplLabel
             Width = FrameWidth, Height = 114, Background = Brushes.Black, CornerRadius = new CornerRadius(18, 18, 0, 0),
             Child = Stack(
                 Text("JVDestock", 52, FontWeights.Bold, Brushes.White, TextAlignment.Center),
-                Text("PC contrôlé et préparé par JVTECH Solutions", 25, FontWeights.Normal, Brushes.White, TextAlignment.Center)),
+                Text("PC contrôlé et préparé par JVTECH Solutions", 25, FontWeights.SemiBold, Brushes.White, TextAlignment.Center)),
             Padding = new Thickness(0, 4, 0, 0),
         };
         Place(canvas, header, FrameLeft, FrameTop);
 
         const double left = 62, width = 738;
-        // Titre : en gros, sur deux lignes au plus ; réduit s'il est trop long.
-        var title = Text(content.Title.Trim(), 44, FontWeights.Bold, Brushes.Black, TextAlignment.Left);
-        title.TextWrapping = TextWrapping.Wrap;
-        title.Width = width;
-        Place(canvas, Fit(title, width, 116), left, 140);
+        // Titre sur deux lignes : chacune réduite si elle est trop longue, jamais coupée.
+        Place(canvas, Fit(Text(content.Title.Trim(), 46, FontWeights.Bold, Brushes.Black, TextAlignment.Left), width, 62), left, 134);
+        Place(canvas, Fit(Text(content.Subtitle.Trim(), 38, FontWeights.Bold, Brushes.Black, TextAlignment.Left), width, 52), left, 198);
         Place(canvas, Rule(width), left, 262);
 
         // Tableau des composants, réduit s'il ne tient pas.
@@ -242,7 +242,7 @@ public static class TsplLabel
             var row = grid.RowDefinitions.Count - 1;
             var name = Text(label == previous ? "" : label, 25, FontWeights.Bold, Brushes.Black, TextAlignment.Left);
             name.Margin = new Thickness(0, 0, 8, 12);
-            var text = Text(value, 25, FontWeights.Normal, Brushes.Black, TextAlignment.Left);
+            var text = Text(value, 25, FontWeights.SemiBold, Brushes.Black, TextAlignment.Left);
             text.TextWrapping = TextWrapping.Wrap;
             text.Margin = new Thickness(0, 0, 0, 12);
             Grid.SetRow(name, row);
@@ -258,8 +258,8 @@ public static class TsplLabel
         // Bas de l'étiquette : date, référence à écrire à la main, garantie ; le QR code facultatif est ajouté par l'imprimante à droite.
         var bottom = Stack(
             Text($"Contrôlé le {content.Date:dd/MM/yyyy}", 30, FontWeights.Bold, Brushes.Black, TextAlignment.Left),
-            Text("Réf. stock : ____________", 25, FontWeights.Normal, Brushes.Black, TextAlignment.Left),
-            Text("Garantie légale de conformité : 2 ans", 25, FontWeights.Normal, Brushes.Black, TextAlignment.Left));
+            Text("Réf. stock : ____________", 25, FontWeights.SemiBold, Brushes.Black, TextAlignment.Left),
+            Text("Garantie légale de conformité : 2 ans", 25, FontWeights.SemiBold, Brushes.Black, TextAlignment.Left));
         foreach (FrameworkElement child in bottom.Children) child.Margin = new Thickness(0, 0, 0, 10);
         Place(canvas, Fit(bottom, string.IsNullOrWhiteSpace(qrText) ? width : QrX - left - 16, 200), left, 912);
 

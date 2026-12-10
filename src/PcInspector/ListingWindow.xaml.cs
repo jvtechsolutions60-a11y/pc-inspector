@@ -130,7 +130,7 @@ public partial class ListingWindow : Window
         byte[] data;
         try
         {
-            data = TsplLabel.Build(new TsplLabel.Content { Title = TitleBox.Text, Rows = _specs.LabelRows(), Date = DateTime.Now }, settings);
+            data = TsplLabel.Build(new TsplLabel.Content { Title = _specs.LabelTitle().Line1, Subtitle = _specs.LabelTitle().Line2, Rows = _specs.LabelRows(), Date = DateTime.Now }, settings);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OutOfMemoryException)
         {
