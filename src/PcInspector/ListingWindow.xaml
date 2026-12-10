@@ -63,8 +63,8 @@
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
                     <TextBlock x:Name="StatusText" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
                     <WrapPanel HorizontalAlignment="Right">
-                        <Button Content="Relire les composants" Margin="0,0,8,0" Click="Reload_Click"/>
-                        <Button Content="Fiche technique PDF" Margin="0,0,8,0" Click="Pdf_Click"
+                        <Button Content="Relire" Margin="0,0,8,0" Click="Reload_Click" ToolTip="Relire les composants du PC"/>
+                        <Button Content="Fiche PDF" Margin="0,0,8,0" Click="Pdf_Click"
                                 ToolTip="Fiche A4 avec ton logo, à joindre aux photos de l'annonce ou à remettre à l'acheteur"/>
                         <Button Content="Imprimer l'étiquette" Margin="0,0,8,0" Click="PrintLabel_Click"
                                 ToolTip="Fiche du PC sur une étiquette 105 × 149 mm, imprimée sur la TSC (sans prix)"/>
