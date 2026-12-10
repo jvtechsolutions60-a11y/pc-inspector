@@ -96,8 +96,8 @@ public sealed class ListingSpecs
         var cpu = Wmi.Query("SELECT Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed FROM Win32_Processor").FirstOrDefault();
         Cpu = LabelWriter.Shorten(cpu?.Str("Name")) ?? "";
         var parts = new List<string>();
-        if (cpu?.ULong("NumberOfCores") is > 0 and var cores) { parts.Add($"{cores} cœurs"); CpuCores = (int)cores.Value; }
-        if (cpu?.ULong("NumberOfLogicalProcessors") is > 0 and var threads) { parts.Add($"{threads} threads"); CpuThreads = (int)threads.Value; }
+        if (cpu?.ULong("NumberOfCores") is > 0 and var cores) { parts.Add($"{cores} cœurs"); CpuCores = (int)cores; }
+        if (cpu?.ULong("NumberOfLogicalProcessors") is > 0 and var threads) { parts.Add($"{threads} threads"); CpuThreads = (int)threads; }
         if (cpu?.ULong("MaxClockSpeed") is > 0 and var mhz && !Cpu.Contains("GHz")) parts.Add($"{mhz / 1000.0:0.0#} GHz");
         CpuDetail = string.Join(", ", parts);
     }
