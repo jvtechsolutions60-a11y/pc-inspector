@@ -25,6 +25,10 @@ public sealed class LabelPrinterSettings
     public string QrText { get; set; } = "";
     /// <summary>Renvoyer SIZE et GAP à chaque étiquette. Non par défaut : l'imprimante est déjà calibrée (GAPDETECT).</summary>
     public bool SendFormat { get; set; }
+    /// <summary>Vitesse d'impression (pouces/s) : 3, conseillé sur la MH240 le 10/12 pour limiter les zones pâles.</summary>
+    public int Speed { get; set; } = 3;
+    /// <summary>Densité (chauffe) de 0 à 15 : 12 conseillé sur la MH240 le 10/12.</summary>
+    public int Density { get; set; } = 12;
     /// <summary>Inverser le noir et le blanc de l'image, si une imprimante lit les bits à l'envers.</summary>
     public bool Invert { get; set; }
 
@@ -67,6 +71,8 @@ public sealed class LabelPrinterSettings
                 case "sens": if (value is "0" or "1") s.Direction = value == "1" ? 1 : 0; break;
                 case "qr": if (!value.Contains("\"")) s.QrText = value; break;
                 case "format": s.SendFormat = Yes(value); break;
+                case "vitesse": if (int.TryParse(value, out var speed) && speed is >= 1 and <= 12) s.Speed = speed; break;
+                case "densite": if (int.TryParse(value, out var density) && density is >= 0 and <= 15) s.Density = density; break;
                 case "inverser": s.Invert = Yes(value); break;
             }
         }
@@ -88,6 +94,9 @@ public sealed class LabelPrinterSettings
         "qr=" + QrText,
         "# format=oui renvoie la taille (104 x 149 mm) et l'espace à chaque étiquette ; inutile si l'imprimante est calibrée",
         "format=" + (SendFormat ? "oui" : "non"),
+        "# vitesse (1 à 12) et densité (0 à 15) : plus lent ou plus chaud si l'impression est pâle",
+        "vitesse=" + Speed.ToString(CultureInfo.InvariantCulture),
+        "densite=" + Density.ToString(CultureInfo.InvariantCulture),
         "# inverser=oui si l'étiquette sort en négatif (fond noir)",
         "inverser=" + (Invert ? "oui" : "non"),
         "",
@@ -178,6 +187,7 @@ public static class TsplLabel
             head.Append("SIZE 104 mm,149 mm\r\n").Append(string.Format(inv, "GAP {0:0.##} mm,0 mm\r\n", settings.GapMm));
         head.Append(string.Format(inv, "DIRECTION {0}\r\n", settings.Direction))
             .Append("REFERENCE 0,0\r\n")
+            .Append(string.Format(inv, "SPEED {0}\r\nDENSITY {1}\r\n", settings.Speed, settings.Density))
             .Append("CLS\r\n")
             .Append(string.Format(inv, "BITMAP 0,0,{0},{1},0,", rowBytes, height));
         var qr = settings.QrText.Replace("\"", "");

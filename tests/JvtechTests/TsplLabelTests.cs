@@ -42,7 +42,7 @@ public class TsplLabelTests
     public void Commandes_SansTailleNiEspaceParDefaut()
     {
         var text = Encoding.ASCII.GetString(TsplLabel.Commands(new byte[104], 104, 1, new LabelPrinterSettings()));
-        StringAssert.StartsWith(text, "DIRECTION 1\r\nREFERENCE 0,0\r\nCLS\r\nBITMAP 0,0,104,1,0,");
+        StringAssert.StartsWith(text, "DIRECTION 1\r\nREFERENCE 0,0\r\nSPEED 3\r\nDENSITY 12\r\nCLS\r\nBITMAP 0,0,104,1,0,");
         Assert.IsFalse(text.Contains("SIZE") || text.Contains("GAP") || text.Contains("QRCODE"));
         StringAssert.EndsWith(text, "\r\nPRINT 1,1\r\n");
     }
@@ -54,6 +54,9 @@ public class TsplLabelTests
         Assert.IsTrue(s.SendFormat);
         Assert.IsTrue(s.Invert);
         Assert.IsFalse(LabelPrinterSettings.Parse("").SendFormat);
+        var t = LabelPrinterSettings.Parse("vitesse=2\ndensite=99");
+        Assert.AreEqual(2, t.Speed);
+        Assert.AreEqual(12, t.Density, "densité hors limites : valeur par défaut");
     }
 
     [TestMethod]
