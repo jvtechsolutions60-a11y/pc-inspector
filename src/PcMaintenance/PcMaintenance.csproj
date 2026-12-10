@@ -61,6 +61,7 @@
     <Compile Include="..\PcInspector\Report\LabelWriter.cs" Link="Shared\LabelWriter.cs" />
     <Compile Include="..\PcInspector\Report\LabelPrinter.cs" Link="Shared\LabelPrinter.cs" />
     <Compile Include="..\PcInspector\Report\ListingWriter.cs" Link="Shared\ListingWriter.cs" />
+    <Compile Include="..\PcInspector\Report\TsplLabel.cs" Link="Shared\TsplLabel.cs" />
     <Page Include="..\PcInspector\ListingWindow.xaml" Link="ListingWindow.xaml" />
     <Compile Include="..\PcInspector\ListingWindow.xaml.cs" Link="ListingWindow.xaml.cs" DependentUpon="ListingWindow.xaml" />
   </ItemGroup>

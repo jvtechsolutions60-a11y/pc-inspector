@@ -238,6 +238,30 @@ public sealed class ListingSpecs
         return lines;
     }
 
+    /// <summary>
+    /// Lignes de l'étiquette 105 × 149 mm : plus courtes que l'annonce (pas de barrettes ni de boîtier),
+    /// l'état de chaque disque est gardé.
+    /// </summary>
+    public List<(string Label, string Value)> LabelRows()
+    {
+        var rows = new List<(string, string)>();
+        void Row(string label, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value)) rows.Add((label, value!.Trim()));
+        }
+        if (!IsCustomBuild) Row("Modèle", Model);
+        Row("Processeur", Cpu + (CpuDetail.Length > 0 ? $" ({CpuDetail})" : ""));
+        if (IsCustomBuild || !IsLaptop) Row("Carte mère", Board);
+        Row("Mémoire", Ram);
+        Row("Graphique", string.Join(" + ", Gpus));
+        foreach (var disk in Disks) Row("Stockage", disk);
+        Row("Écran", Screen);
+        Row("Batterie", Battery);
+        Row("Réseau", string.Join(", ", Connectivity.Select(c => Regex.Replace(c, @" \(.*\)$", ""))));
+        Row("Système", Windows);
+        return rows;
+    }
+
     public string Description(ListingExtras extras, string? title = null)
     {
         var sb = new StringBuilder();

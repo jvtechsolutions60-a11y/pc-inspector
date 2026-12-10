@@ -42,6 +42,9 @@
                     <TextBox x:Name="NotesBox" Height="110" Margin="0,2,0,0" AcceptsReturn="True" TextWrapping="Wrap"
                              VerticalScrollBarVisibility="Auto" TextChanged="Field_Changed"
                              ToolTip="Gardé pour la prochaine annonce"/>
+                    <TextBlock Text="Imprimante d'étiquettes TSC (adresse IP)" Foreground="{StaticResource MutedTextBrush}" Margin="0,8,0,0"/>
+                    <TextBox x:Name="PrinterIpBox" Margin="0,2,0,0"
+                             ToolTip="Étiquette 105 × 149 mm imprimée en réseau (port 9100). Gardé dans Paramètres\etiquette.ini"/>
                 </StackPanel>
             </Border>
 
@@ -58,6 +61,8 @@
                 </Border>
                 <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
                     <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Copier le descriptif" Click="CopyDescription_Click"/>
+                    <Button DockPanel.Dock="Right" Content="Imprimer l'étiquette" Margin="0,0,8,0" Click="PrintLabel_Click"
+                            ToolTip="Fiche du PC sur une étiquette 105 × 149 mm, imprimée sur la TSC (sans prix)"/>
                     <Button DockPanel.Dock="Right" Content="Fiche technique PDF" Margin="0,0,8,0" Click="Pdf_Click"
                             ToolTip="Fiche A4 avec ton logo, à joindre aux photos de l'annonce ou à remettre à l'acheteur"/>
                     <Button DockPanel.Dock="Right" Content="Relire les composants" Margin="0,0,8,0" Click="Reload_Click"/>

@@ -22,6 +22,7 @@ public partial class ListingWindow : Window
         AppTitle.Text = AppInfo.Product.ToUpperInvariant() + " · OUTILS";
         try { if (File.Exists(NotesPath)) NotesBox.Text = File.ReadAllText(NotesPath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        PrinterIpBox.Text = LabelPrinterSettings.Load().Ip;
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e) => await ReadAsync();
@@ -108,6 +109,45 @@ public partial class ListingWindow : Window
         {
             StatusText.Text = "";
             MessageBox.Show(this, "Impossible de créer la fiche : " + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private async void PrintLabel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_specs is null) return;
+        var settings = LabelPrinterSettings.Load();
+        var ip = PrinterIpBox.Text.Trim();
+        if (!System.Net.IPAddress.TryParse(ip, out _) && Uri.CheckHostName(ip) != UriHostNameType.Dns)
+        {
+            MessageBox.Show(this, "Adresse de l'imprimante invalide : " + ip, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (ip != settings.Ip)
+        {
+            settings.Ip = ip;
+            settings.Save();
+        }
+        byte[] data;
+        try
+        {
+            data = TsplLabel.Build(new TsplLabel.Content { Title = TitleBox.Text, Rows = _specs.LabelRows(), Date = DateTime.Now }, settings);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OutOfMemoryException)
+        {
+            MessageBox.Show(this, "Impossible de préparer l'étiquette : " + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        StatusText.Text = $"Impression de l'étiquette sur {settings.Ip}…";
+        try
+        {
+            await Task.Run(() => TsplLabel.Send(data, settings));
+            StatusText.Text = "Étiquette envoyée à l'imprimante.";
+        }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+        {
+            StatusText.Text = "";
+            MessageBox.Show(this, $"L'étiquette n'est pas partie : {ex.Message}\n\nVérifier l'adresse {settings.Ip} et que l'imprimante est allumée sur le réseau.",
+                Title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
