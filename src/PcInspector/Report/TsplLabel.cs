@@ -21,8 +21,8 @@ public sealed class LabelPrinterSettings
     public double GapMm { get; set; } = 3;
     /// <summary>Sens d'impression TSPL : 0 ou 1, pour retourner l'étiquette si elle sort à l'envers.</summary>
     public int Direction { get; set; } = 1;
-    /// <summary>Adresse du QR code.</summary>
-    public string QrText { get; set; } = "https://jvtechsolutions.fr";
+    /// <summary>Adresse d'un QR code facultatif (vide par défaut : Julien n'en veut pas, 10/12).</summary>
+    public string QrText { get; set; } = "";
     /// <summary>Renvoyer SIZE et GAP à chaque étiquette. Non par défaut : l'imprimante est déjà calibrée (GAPDETECT).</summary>
     public bool SendFormat { get; set; }
     /// <summary>Inverser le noir et le blanc de l'image, si une imprimante lit les bits à l'envers.</summary>
@@ -65,7 +65,7 @@ public sealed class LabelPrinterSettings
                     if (double.TryParse(value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var gap) && gap is >= 0 and <= 20) s.GapMm = gap;
                     break;
                 case "sens": if (value is "0" or "1") s.Direction = value == "1" ? 1 : 0; break;
-                case "qr": if (value.Length > 0 && !value.Contains("\"")) s.QrText = value; break;
+                case "qr": if (!value.Contains("\"")) s.QrText = value; break;
                 case "format": s.SendFormat = Yes(value); break;
                 case "inverser": s.Invert = Yes(value); break;
             }
@@ -84,6 +84,7 @@ public sealed class LabelPrinterSettings
         "espace=" + GapMm.ToString("0.##", CultureInfo.InvariantCulture),
         "# sens : 0 ou 1, à changer si l'étiquette sort à l'envers",
         "sens=" + Direction.ToString(CultureInfo.InvariantCulture),
+        "# qr=adresse web pour ajouter un QR code en bas à droite (vide = pas de QR code)",
         "qr=" + QrText,
         "# format=oui renvoie la taille (104 x 149 mm) et l'espace à chaque étiquette ; inutile si l'imprimante est calibrée",
         "format=" + (SendFormat ? "oui" : "non"),
@@ -118,7 +119,7 @@ public static class TsplLabel
     /// <summary>Dessine l'étiquette, la convertit pour l'imprimante et l'envoie. À appeler depuis la fenêtre (dessin WPF).</summary>
     public static byte[] Build(Content content, LabelPrinterSettings settings)
     {
-        var visual = Render(content);
+        var visual = Render(content, settings.QrText);
         var bitmap = new RenderTargetBitmap(WidthDots, HeightDots, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
         var stride = WidthDots * 4;
@@ -190,7 +191,7 @@ public static class TsplLabel
 
     private static readonly FontFamily Font = new("Segoe UI");
 
-    private static FrameworkElement Render(Content content)
+    private static FrameworkElement Render(Content content, string qrText)
     {
         var canvas = new Canvas { Width = WidthDots, Height = HeightDots, Background = Brushes.White };
         TextOptions.SetTextRenderingMode(canvas, TextRenderingMode.Aliased);
@@ -244,13 +245,13 @@ public static class TsplLabel
         Place(canvas, Fit(grid, width, 600), left, 282);
         Place(canvas, Rule(width), left, 890);
 
-        // Bas de l'étiquette : date, référence à écrire à la main, garantie ; le QR code est ajouté par l'imprimante à droite.
+        // Bas de l'étiquette : date, référence à écrire à la main, garantie ; le QR code facultatif est ajouté par l'imprimante à droite.
         var bottom = Stack(
             Text($"Contrôlé le {content.Date:dd/MM/yyyy}", 30, FontWeights.Bold, Brushes.Black, TextAlignment.Left),
             Text("Réf. stock : ____________", 25, FontWeights.Normal, Brushes.Black, TextAlignment.Left),
             Text("Garantie légale de conformité : 2 ans", 25, FontWeights.Normal, Brushes.Black, TextAlignment.Left));
         foreach (FrameworkElement child in bottom.Children) child.Margin = new Thickness(0, 0, 0, 10);
-        Place(canvas, Fit(bottom, QrX - left - 16, 200), left, 912);
+        Place(canvas, Fit(bottom, string.IsNullOrWhiteSpace(qrText) ? width : QrX - left - 16, 200), left, 912);
 
         var footer = Text("Une équipe à votre écoute · jvtechsolutions.fr", 27, FontWeights.Bold, Brushes.Black, TextAlignment.Center);
         footer.Width = width;

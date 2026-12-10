@@ -18,6 +18,7 @@ public class TsplLabelTests
         Assert.AreEqual(9100, s.Port);
         Assert.AreEqual(3, s.GapMm);
         Assert.AreEqual(1, s.Direction);
+        Assert.AreEqual("", s.QrText, "pas de QR code par défaut");
     }
 
     [TestMethod]
@@ -42,7 +43,8 @@ public class TsplLabelTests
     {
         var text = Encoding.ASCII.GetString(TsplLabel.Commands(new byte[104], 104, 1, new LabelPrinterSettings()));
         StringAssert.StartsWith(text, "DIRECTION 1\r\nREFERENCE 0,0\r\nCLS\r\nBITMAP 0,0,104,1,0,");
-        Assert.IsFalse(text.Contains("SIZE") || text.Contains("GAP"));
+        Assert.IsFalse(text.Contains("SIZE") || text.Contains("GAP") || text.Contains("QRCODE"));
+        StringAssert.EndsWith(text, "\r\nPRINT 1,1\r\n");
     }
 
     [TestMethod]
@@ -57,7 +59,7 @@ public class TsplLabelTests
     [TestMethod]
     public void Reglages_GuillemetRefuseDansLeQr()
     {
-        Assert.AreEqual("https://jvtechsolutions.fr", LabelPrinterSettings.Parse("qr=a\"b").QrText);
+        Assert.AreEqual("", LabelPrinterSettings.Parse("qr=a\"b").QrText);
     }
 
     [TestMethod]
@@ -88,7 +90,7 @@ public class TsplLabelTests
     [TestMethod]
     public void Commandes_FormatImageQrEtImpression()
     {
-        var settings = new LabelPrinterSettings { GapMm = 2.5, SendFormat = true };
+        var settings = new LabelPrinterSettings { GapMm = 2.5, SendFormat = true, QrText = "https://jvtechsolutions.fr" };
         var image = Enumerable.Repeat((byte)0xFF, TsplLabel.WidthDots / 8 * TsplLabel.HeightDots).ToArray();
         var data = TsplLabel.Commands(image, TsplLabel.WidthDots / 8, TsplLabel.HeightDots, settings);
         var text = Encoding.ASCII.GetString(data);
