@@ -35,6 +35,58 @@ public sealed class DiskHealthResult
         Lines.Add((label, "? Contrôle impossible : " + reason));
     }
 
+    /// <summary>
+    /// Résumé lisible par le client, comme Hard Disk Sentinel : condition en %, durée de vie restante estimée et
+    /// conclusion. Ajouté à la fin des lignes. La condition (part de vie restante) vient du fabricant du SSD ; les
+    /// disques durs n'en ont pas. L'estimation suppose que le disque continue d'être utilisé au même rythme.
+    /// </summary>
+    internal void Finish(int? condition, ulong? powerOnHours)
+    {
+        Severity? conditionSeverity = null;
+        if (condition is { } c)
+        {
+            c = Math.Max(0, Math.Min(100, c));
+            conditionSeverity = c <= 0 ? Severity.Critical : c <= 20 ? Severity.Warning : Severity.Ok;
+            Line("Condition", $"{c} % ({ConditionWord(c)})", conditionSeverity);
+            if (RemainingLife(c, powerOnHours) is { } remaining) Line("Durée restante estimée", remaining);
+        }
+        if (Unavailable is not null) return;
+
+        var worst = Problems.Select(p => p.Severity).Concat(conditionSeverity is { } cs ? new[] { cs } : Array.Empty<Severity>())
+            .DefaultIfEmpty(Severity.Ok).Min(); // Critical < Warning < Ok
+        Line("Conclusion", worst switch
+        {
+            Severity.Critical => "Sauvegarder les données tout de suite et remplacer le disque.",
+            Severity.Warning => "Sauvegarder les données et surveiller le disque (voir les points en orange).",
+            _ => "Disque en bon état. Aucune action n'est nécessaire.",
+        }, worst);
+    }
+
+    private static string ConditionWord(int c) => c switch
+    {
+        >= 90 => "excellente",
+        >= 70 => "bonne",
+        >= 40 => "correcte",
+        > 20 => "faible",
+        _ => "à remplacer",
+    };
+
+    /// <summary>
+    /// Durée restante au rythme actuel : temps de fonctionnement × vie restante ÷ vie consommée. Null si l'usure est
+    /// trop faible pour une estimation sérieuse (moins de 1 %) ou si le temps de fonctionnement est inconnu.
+    /// </summary>
+    internal static string? RemainingLife(int condition, ulong? powerOnHours)
+    {
+        var used = 100 - condition;
+        if (powerOnHours is not { } hours || hours < 24) return null;
+        if (used <= 0) return "usure encore trop faible pour une estimation (plus de 10 ans au rythme actuel)";
+        if (condition <= 0) return "durée de vie prévue dépassée";
+        var remaining = hours * (double)condition / used;
+        var years = remaining / (24 * 365.0);
+        var text = years >= 10 ? "plus de 10 ans" : years >= 1 ? $"environ {Math.Round(years, years < 3 ? 1 : 0):0.#} ans" : $"environ {Math.Max(1, Math.Round(remaining / 24 / 30))} mois";
+        return text + " de fonctionnement au rythme actuel";
+    }
+
     private static string Mark(Severity s) => s switch
     {
         Severity.Critical => "✘",
@@ -132,7 +184,7 @@ internal static class DiskHealth
             .ToDictionary(g => g.Key, g => ParseThresholds(g.First()["VendorSpecific"] as byte[]), StringComparer.OrdinalIgnoreCase);
 
         // L'InstanceName WMI vaut le PNPDeviceID du disque suivi de "_0".
-        var drives = Wmi.QueryOptional("SELECT Index, PNPDeviceID FROM Win32_DiskDrive")
+        var drives = Wmi.QueryOptional("SELECT Index, PNPDeviceID, Model FROM Win32_DiskDrive")
             .Where(d => d.Str("PNPDeviceID") is not null && d.Str("Index") is not null)
             .ToList();
 
@@ -146,7 +198,7 @@ internal static class DiskHealth
 
             predict.TryGetValue(instance, out var failing);
             thresholds.TryGetValue(instance, out var limits);
-            results[index] = JudgeAta(ParseAttributes(raw), limits ?? new Dictionary<byte, byte>(), failing == true);
+            results[index] = JudgeAta(ParseAttributes(raw), limits ?? new Dictionary<byte, byte>(), failing == true, drive.Str("Model"));
         }
     }
 
@@ -174,7 +226,7 @@ internal static class DiskHealth
         return limits;
     }
 
-    internal static DiskHealthResult JudgeAta(Dictionary<byte, SmartAttribute> attrs, Dictionary<byte, byte> limits, bool predictFailure)
+    internal static DiskHealthResult JudgeAta(Dictionary<byte, SmartAttribute> attrs, Dictionary<byte, byte> limits, bool predictFailure, string? model = null)
     {
         var r = new DiskHealthResult();
 
@@ -242,11 +294,45 @@ internal static class DiskHealth
             r.Problem(Severity.Critical, "a un indicateur SMART sous le seuil du fabricant : sauvegarder et le remplacer.");
         }
 
-        if (attrs.TryGetValue(PowerOnHours, out var a9)) r.Line("Heures de fonctionnement", $"{a9.Raw & 0xFFFFFFFF} h");
+        ulong? hours = attrs.TryGetValue(PowerOnHours, out var a9) ? a9.Raw & 0xFFFFFFFF : null;
+        if (hours is { } h) r.Line("Heures de fonctionnement", $"{h} h");
         if (attrs.TryGetValue(Temperature, out var a194) && (a194.Raw & 0xFF) is > 0 and < 120 and var t194)
             r.Line("Température", $"{t194} °C");
+        if (BytesWritten(attrs, model) is { } written) r.Line("Données écrites", Wmi.FormatBytes(written));
 
+        r.Finish(SsdCondition(attrs), hours);
         return r;
+    }
+
+    /// <summary>
+    /// Vie restante d'un SSD SATA en % : valeur normalisée de l'attribut d'usure du fabricant (231 SSD Life Left,
+    /// 202 Crucial/Micron, 177 Samsung, 233 Intel). Null pour un disque dur ou un SSD qui ne la donne pas.
+    /// </summary>
+    internal static int? SsdCondition(Dictionary<byte, SmartAttribute> attrs)
+    {
+        foreach (var id in new byte[] { 231, 202, 177, 233 })
+            if (attrs.TryGetValue(id, out var a) && a.Current is > 0 and <= 100) return a.Current;
+        return null;
+    }
+
+    /// <summary>
+    /// Données écrites d'un disque SATA (attribut 241). Chaque fabricant a son unité : seuls ceux dont l'unité est
+    /// connue sont affichés (secteurs de 512 octets : Samsung, Crucial/Micron, Seagate, Toshiba ; 32 Mo : Intel ;
+    /// 1 Go : SanDisk et SSD WD). Pour les autres, rien n'est affiché plutôt qu'un chiffre faux.
+    /// </summary>
+    internal static ulong? BytesWritten(Dictionary<byte, SmartAttribute> attrs, string? model)
+    {
+        if (!attrs.TryGetValue(241, out var a241) || a241.Raw == 0 || string.IsNullOrWhiteSpace(model)) return null;
+        var m = model!.Trim().ToUpperInvariant();
+        ulong unit =
+            m.StartsWith("SAMSUNG") || m.StartsWith("CT") || m.StartsWith("CRUCIAL") || m.StartsWith("MICRON")
+            || m.StartsWith("ST") || m.StartsWith("TOSHIBA") ? 512UL :
+            m.StartsWith("INTEL") ? 32UL * 1024 * 1024 :
+            m.StartsWith("SANDISK") || m.StartsWith("WDC WDS") || m.StartsWith("WD BLUE SA") || m.StartsWith("WD GREEN") ? 1UL << 30 :
+            0;
+        if (unit == 0) return null;
+        var raw = a241.Raw & 0xFFFFFFFFFFFF;
+        return raw > ulong.MaxValue / unit ? null : raw * unit;
     }
 
     // ---------- SSD NVMe : journal de santé (log page 02h) ----------
@@ -415,6 +501,8 @@ internal static class DiskHealth
         r.Line("Heures de fonctionnement", $"{U64(128)} h");
         if (BitConverter.ToUInt16(log, 1) is > 273 and var kelvin && kelvin - 273 < 120)
             r.Line("Température", $"{kelvin - 273} °C");
+        // « Vie consommée » peut dépasser 100 % (255 au plus) : la condition s'arrête à 0 %.
+        r.Finish(100 - Math.Min((int)used, 100), U64(128));
         return r;
     }
 }

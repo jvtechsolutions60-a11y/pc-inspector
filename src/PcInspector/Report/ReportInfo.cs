@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PcInspector.Report;
 
@@ -17,6 +20,41 @@ public sealed class ReportInfo
     public string JobNumber { get; set; } = "";
     public string Notes { get; set; } = "";
     public DateTime Date { get; set; } = DateTime.Now;
+
+    /// <summary>
+    /// Numéro unique du rapport, imprimé en tête et utilisé comme nom de fichier sur le serveur JVTECH :
+    /// « SERIE-AAAAMMJJ-HHMM-XXXX » (numéro de série du PC, date et heure, 4 caractères tirés au hasard).
+    /// Vide tant que le rapport n'est pas enregistré.
+    /// </summary>
+    public string ReportId { get; set; } = "";
+
+    /// <summary>Caractères du tirage : ni 0/O, ni 1/I/L, pour qu'on puisse le recopier à la main sans erreur.</summary>
+    internal const string IdAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+
+    private static readonly Regex IdPattern = new("^[A-Z0-9]{1,20}-[0-9]{8}-[0-9]{4}-[2-9A-HJKMNP-Z]{4}$", RegexOptions.CultureInvariant);
+
+    /// <summary>Nouveau numéro de rapport pour ce PC. Le numéro de série vide donne le nom du PC, puis « PC ».</summary>
+    public static string NewReportId(string? serial, DateTime date)
+    {
+        var bytes = new byte[4];
+        using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
+        var random = new StringBuilder(4);
+        foreach (var b in bytes) random.Append(IdAlphabet[b % IdAlphabet.Length]);
+        return $"{IdSerial(serial)}-{date:yyyyMMdd}-{date:HHmm}-{random}";
+    }
+
+    /// <summary>Le numéro de série réduit aux lettres et chiffres (20 au plus), « (carte mère) » retiré.</summary>
+    internal static string IdSerial(string? serial)
+    {
+        static string Clean(string? s) => new string((s ?? "").Replace("(carte mère)", "").ToUpperInvariant()
+            .Where(c => c is >= 'A' and <= 'Z' or >= '0' and <= '9').Take(20).ToArray());
+        var id = Clean(serial);
+        if (id.Length == 0) id = Clean(Environment.MachineName);
+        return id.Length == 0 ? "PC" : id;
+    }
+
+    /// <summary>Vrai si le texte a la forme d'un numéro de rapport (le serveur fait le même contrôle).</summary>
+    public static bool IsReportId(string? id) => id is not null && IdPattern.IsMatch(id);
 
     private static string SettingsPath => Path.Combine(AppPaths.SettingsFolder, "settings.ini");
 

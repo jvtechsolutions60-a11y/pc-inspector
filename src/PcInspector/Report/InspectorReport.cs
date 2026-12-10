@@ -102,7 +102,7 @@ public static class InspectorReport
     }
 
     /// <summary>Résultat de l'enregistrement : chemin du fichier (null si rien n'a pu être écrit) et ce qui a échoué.</summary>
-    public sealed record Saved(string? Path, string? HtmlPath, IReadOnlyList<string> Problems);
+    public sealed record Saved(string? Path, string? HtmlPath, IReadOnlyList<string> Problems, string ReportId = "");
 
     /// <summary>
     /// Enregistre le rapport : la page web d'abord, dans le premier emplacement qui accepte l'écriture, puis le PDF
@@ -111,6 +111,8 @@ public static class InspectorReport
     public static Saved Save(ReportInfo info, IReadOnlyList<InfoSection> sections, string baseName, string preferredFolder, bool pdf)
     {
         var problems = new List<string>();
+        // Numéro unique imprimé en tête du rapport et repris par le serveur JVTECH.
+        if (!ReportInfo.IsReportId(info.ReportId)) info.ReportId = ReportInfo.NewReportId(SerialForId(), info.Date);
         string html;
         try { html = ReportWriter.Html(info, sections); }
         catch (Exception ex)
@@ -130,21 +132,38 @@ public static class InspectorReport
         }
 
         string? result = htmlPath;
+        string? pdfDone = null;
         if (htmlPath is not null && pdf)
         {
             var pdfPath = Path.ChangeExtension(htmlPath, ".pdf");
             try
             {
                 PdfPrinter.FromHtml(html, pdfPath);
-                result = pdfPath;
+                result = pdfDone = pdfPath;
             }
             catch (Exception ex) { problems.Add("PDF non créé (la page web est enregistrée) : " + FirstLine(ex.Message)); }
         }
 
+        // Copie pour le serveur JVTECH (si envoi.ini est réglé) : l'appelant lance ensuite ReportUpload.SendPendingAsync.
+        if (htmlPath is not null)
+        {
+            try
+            {
+                ReportUpload.Queue(info.ReportId, htmlPath, pdfDone);
+            }
+            catch (Exception ex) { problems.Add("Envoi au serveur non préparé : " + FirstLine(ex.Message)); }
+        }
+
         Log(result is null
             ? "ÉCHEC : rapport non enregistré\r\n    " + string.Join("\r\n    ", problems)
-            : "Rapport enregistré : " + result + (problems.Count > 0 ? "\r\n    " + string.Join("\r\n    ", problems) : ""));
-        return new Saved(result, htmlPath, problems);
+            : $"Rapport {info.ReportId} enregistré : " + result + (problems.Count > 0 ? "\r\n    " + string.Join("\r\n    ", problems) : ""));
+        return new Saved(result, htmlPath, problems, info.ReportId);
+    }
+
+    private static string SerialForId()
+    {
+        try { return MachineIdentity.Serial(); }
+        catch (Exception) { return ""; }
     }
 
     /// <summary>Nom de fichier sans caractère interdit ni chemin trop long.</summary>
@@ -152,8 +171,7 @@ public static class InspectorReport
     {
         var name = string.IsNullOrWhiteSpace(baseName) ? "Rapport" : baseName.Trim();
         foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '-');
-        if (name.Length > 120) name = name.Substring(0, 120).TrimEnd();
-        return name;
+        return AppPaths.ShortName(name, 120);
     }
 
     /// <summary>Emplacements essayés dans l'ordre : le dossier client, puis des dossiers que Windows laisse presque toujours écrire.</summary>
@@ -186,6 +204,7 @@ public static class InspectorReport
         try
         {
             Directory.CreateDirectory(folder);
+            fileName = FitPath(folder, fileName);
             var target = Path.Combine(folder, fileName);
             for (var i = 2; File.Exists(target) && i < 100; i++)
                 target = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(fileName)} ({i}){Path.GetExtension(fileName)}");
@@ -195,6 +214,18 @@ public static class InspectorReport
             return null;
         }
         catch (Exception ex) { return FirstLine(ex.Message); }
+    }
+
+    /// <summary>Longueur maximale d'un chemin de rapport : sous 260 avec de la marge pour « (2) » et « .pdf ».</summary>
+    internal const int MaxPath = 240;
+
+    /// <summary>Raccourcit le nom du fichier (en gardant la date et l'heure à la fin) pour que le chemin complet tienne.</summary>
+    internal static string FitPath(string folder, string fileName)
+    {
+        var ext = Path.GetExtension(fileName);
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var room = MaxPath - Path.Combine(folder, "x").Length + 1 - ext.Length;
+        return room >= 24 && stem.Length > room ? AppPaths.ShortName(stem, room) + ext : fileName;
     }
 
     private static string SafeText(ReportInfo info, IReadOnlyList<InfoSection> sections)

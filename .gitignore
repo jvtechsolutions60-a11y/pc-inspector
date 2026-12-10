@@ -3,3 +3,6 @@ obj/
 publish/
 .vs/
 *.user
+
+# Clés d'envoi du dépôt des rapports : jamais dans Git
+deploy/serveur-rapports/cles.txt
