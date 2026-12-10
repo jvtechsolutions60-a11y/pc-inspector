@@ -23,6 +23,10 @@ public sealed class LabelPrinterSettings
     public int Direction { get; set; } = 1;
     /// <summary>Adresse du QR code.</summary>
     public string QrText { get; set; } = "https://jvtechsolutions.fr";
+    /// <summary>Renvoyer SIZE et GAP à chaque étiquette. Non par défaut : l'imprimante est déjà calibrée (GAPDETECT).</summary>
+    public bool SendFormat { get; set; }
+    /// <summary>Inverser le noir et le blanc de l'image, si une imprimante lit les bits à l'envers.</summary>
+    public bool Invert { get; set; }
 
     public static string FilePath => Path.Combine(AppPaths.SettingsFolder, "etiquette.ini");
 
@@ -62,10 +66,14 @@ public sealed class LabelPrinterSettings
                     break;
                 case "sens": if (value is "0" or "1") s.Direction = value == "1" ? 1 : 0; break;
                 case "qr": if (value.Length > 0 && !value.Contains("\"")) s.QrText = value; break;
+                case "format": s.SendFormat = Yes(value); break;
+                case "inverser": s.Invert = Yes(value); break;
             }
         }
         return s;
     }
+
+    private static bool Yes(string value) => value.Equals("oui", StringComparison.OrdinalIgnoreCase) || value == "1";
 
     public string ToText() => string.Join("\r\n", new[]
     {
@@ -77,6 +85,10 @@ public sealed class LabelPrinterSettings
         "# sens : 0 ou 1, à changer si l'étiquette sort à l'envers",
         "sens=" + Direction.ToString(CultureInfo.InvariantCulture),
         "qr=" + QrText,
+        "# format=oui renvoie la taille (104 x 149 mm) et l'espace à chaque étiquette ; inutile si l'imprimante est calibrée",
+        "format=" + (SendFormat ? "oui" : "non"),
+        "# inverser=oui si l'étiquette sort en négatif (fond noir)",
+        "inverser=" + (Invert ? "oui" : "non"),
         "",
     });
 }
@@ -91,7 +103,9 @@ public static class TsplLabel
     // Tête de 104 mm à 203 dpi (8 points par mm) ; étiquette de 149 mm de haut.
     public const int WidthDots = 832;
     public const int HeightDots = 1192;
-    public const int QrX = 606, QrY = 905, QrCell = 7;
+    public const int QrX = 606, QrY = 905, QrCell = 6;
+    // Zone utile validée sur papier le 10/12 : x de 36 à 826, pour ne rien couper si le rouleau bouge un peu.
+    private const int FrameLeft = 36, FrameTop = 6, FrameWidth = 790, FrameHeight = 1180;
 
     /// <summary>Ce qui est imprimé : titre, lignes du tableau et date du contrôle.</summary>
     public sealed class Content
@@ -111,6 +125,7 @@ public static class TsplLabel
         var pixels = new byte[stride * HeightDots];
         bitmap.CopyPixels(pixels, stride, 0);
         var packed = Pack(pixels, stride, WidthDots, HeightDots);
+        if (settings.Invert) for (var i = 0; i < packed.Length; i++) packed[i] = (byte)~packed[i];
         return Commands(packed, WidthDots / 8, HeightDots, settings);
     }
 
@@ -157,19 +172,18 @@ public static class TsplLabel
     public static byte[] Commands(byte[] packed, int rowBytes, int height, LabelPrinterSettings settings)
     {
         var inv = CultureInfo.InvariantCulture;
-        var head = new StringBuilder()
-            .Append("SIZE 104 mm,149 mm\r\n")
-            .Append(string.Format(inv, "GAP {0:0.##} mm,0 mm\r\n", settings.GapMm))
-            .Append(string.Format(inv, "DIRECTION {0}\r\n", settings.Direction))
+        var head = new StringBuilder();
+        if (settings.SendFormat)
+            head.Append("SIZE 104 mm,149 mm\r\n").Append(string.Format(inv, "GAP {0:0.##} mm,0 mm\r\n", settings.GapMm));
+        head.Append(string.Format(inv, "DIRECTION {0}\r\n", settings.Direction))
             .Append("REFERENCE 0,0\r\n")
             .Append("CLS\r\n")
-            .Append(string.Format(inv, "BITMAP 0,0,{0},{1},0,", rowBytes, height))
-            .ToString();
+            .Append(string.Format(inv, "BITMAP 0,0,{0},{1},0,", rowBytes, height));
         var qr = settings.QrText.Replace("\"", "");
-        var tail = (qr.Length > 0 ? string.Format(inv, "\r\nQRCODE {0},{1},M,{2},A,0,\"{3}\"\r\n", QrX, QrY, QrCell, qr) : "\r\n")
+        var tail = (qr.Length > 0 ? string.Format(inv, "\r\nQRCODE {0},{1},L,{2},A,0,\"{3}\"\r\n", QrX, QrY, QrCell, qr) : "\r\n")
                    + "PRINT 1,1\r\n";
         var ascii = Encoding.ASCII;
-        return ascii.GetBytes(head).Concat(packed).Concat(ascii.GetBytes(tail)).ToArray();
+        return ascii.GetBytes(head.ToString()).Concat(packed).Concat(ascii.GetBytes(tail)).ToArray();
     }
 
     // ---------- Dessin ----------
@@ -185,20 +199,20 @@ public static class TsplLabel
         // Cadre arrondi et bandeau noir.
         Place(canvas, new Border
         {
-            Width = WidthDots - 16, Height = HeightDots - 16,
-            BorderBrush = Brushes.Black, BorderThickness = new Thickness(4), CornerRadius = new CornerRadius(18),
-        }, 8, 8);
+            Width = FrameWidth, Height = FrameHeight,
+            BorderBrush = Brushes.Black, BorderThickness = new Thickness(5), CornerRadius = new CornerRadius(18),
+        }, FrameLeft, FrameTop);
         var header = new Border
         {
-            Width = WidthDots - 16, Height = 118, Background = Brushes.Black, CornerRadius = new CornerRadius(18, 18, 0, 0),
+            Width = FrameWidth, Height = 114, Background = Brushes.Black, CornerRadius = new CornerRadius(18, 18, 0, 0),
             Child = Stack(
                 Text("JVDestock", 52, FontWeights.Bold, Brushes.White, TextAlignment.Center),
                 Text("PC contrôlé et préparé par JVTECH Solutions", 25, FontWeights.Normal, Brushes.White, TextAlignment.Center)),
-            Padding = new Thickness(0, 6, 0, 0),
+            Padding = new Thickness(0, 4, 0, 0),
         };
-        Place(canvas, header, 8, 8);
+        Place(canvas, header, FrameLeft, FrameTop);
 
-        const double left = 32, width = WidthDots - 64;
+        const double left = 62, width = 738;
         // Titre : en gros, sur deux lignes au plus ; réduit s'il est trop long.
         var title = Text(content.Title.Trim(), 44, FontWeights.Bold, Brushes.Black, TextAlignment.Left);
         title.TextWrapping = TextWrapping.Wrap;

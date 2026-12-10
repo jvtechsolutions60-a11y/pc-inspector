@@ -38,6 +38,23 @@ public class TsplLabelTests
     }
 
     [TestMethod]
+    public void Commandes_SansTailleNiEspaceParDefaut()
+    {
+        var text = Encoding.ASCII.GetString(TsplLabel.Commands(new byte[104], 104, 1, new LabelPrinterSettings()));
+        StringAssert.StartsWith(text, "DIRECTION 1\r\nREFERENCE 0,0\r\nCLS\r\nBITMAP 0,0,104,1,0,");
+        Assert.IsFalse(text.Contains("SIZE") || text.Contains("GAP"));
+    }
+
+    [TestMethod]
+    public void Reglages_FormatEtInversion()
+    {
+        var s = LabelPrinterSettings.Parse("format=oui\ninverser=OUI");
+        Assert.IsTrue(s.SendFormat);
+        Assert.IsTrue(s.Invert);
+        Assert.IsFalse(LabelPrinterSettings.Parse("").SendFormat);
+    }
+
+    [TestMethod]
     public void Reglages_GuillemetRefuseDansLeQr()
     {
         Assert.AreEqual("https://jvtechsolutions.fr", LabelPrinterSettings.Parse("qr=a\"b").QrText);
@@ -71,7 +88,7 @@ public class TsplLabelTests
     [TestMethod]
     public void Commandes_FormatImageQrEtImpression()
     {
-        var settings = new LabelPrinterSettings { GapMm = 2.5 };
+        var settings = new LabelPrinterSettings { GapMm = 2.5, SendFormat = true };
         var image = Enumerable.Repeat((byte)0xFF, TsplLabel.WidthDots / 8 * TsplLabel.HeightDots).ToArray();
         var data = TsplLabel.Commands(image, TsplLabel.WidthDots / 8, TsplLabel.HeightDots, settings);
         var text = Encoding.ASCII.GetString(data);
@@ -80,7 +97,7 @@ public class TsplLabelTests
         var start = text.IndexOf(bitmap) + bitmap.Length;
         Assert.IsTrue(start > bitmap.Length);
         var after = text.Substring(start + image.Length);
-        StringAssert.StartsWith(after, "\r\nQRCODE 606,905,M,7,A,0,\"https://jvtechsolutions.fr\"\r\n");
+        StringAssert.StartsWith(after, "\r\nQRCODE 606,905,L,6,A,0,\"https://jvtechsolutions.fr\"\r\n");
         StringAssert.EndsWith(text, "PRINT 1,1\r\n");
     }
 }
