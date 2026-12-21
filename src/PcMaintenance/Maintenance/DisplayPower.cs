@@ -108,11 +108,11 @@ internal static class DisplayPower
         foreach (var (adapterLow, adapterHigh, id) in sources)
         {
             n++;
-            var get = new DpiGet { Header = Header(-3, Marshal.SizeOf<DpiGet>(), adapterLow, adapterHigh, id) };
+            var get = new DpiGet { Header = MakeHeader(-3, Marshal.SizeOf<DpiGet>(), adapterLow, adapterHigh, id) };
             if (DisplayConfigGetDeviceInfo(ref get) != 0) { lines.Add($"Écran {n} : mise à l'échelle non lue, à régler à la main."); continue; }
             if (get.Current == get.Min) { lines.Add($"Écran {n} : déjà à 100 %."); continue; }
             var before = PercentOf(get.Min, get.Current);
-            var set = new DpiSet { Header = Header(-4, Marshal.SizeOf<DpiSet>(), adapterLow, adapterHigh, id), Relative = get.Min };
+            var set = new DpiSet { Header = MakeHeader(-4, Marshal.SizeOf<DpiSet>(), adapterLow, adapterHigh, id), Relative = get.Min };
             lines.Add(DisplayConfigSetDeviceInfo(ref set) == 0
                 ? $"Écran {n} : mise à l'échelle {(before is null ? "" : before + " % → ")}100 %."
                 : $"Écran {n} : mise à l'échelle non changée, à régler à la main.");
@@ -145,7 +145,7 @@ internal static class DisplayPower
         return null;
     }
 
-    private static Header Header(int type, int size, uint adapterLow, int adapterHigh, uint id) =>
+    private static Header MakeHeader(int type, int size, uint adapterLow, int adapterHigh, uint id) =>
         new() { Type = type, Size = size, AdapterLow = adapterLow, AdapterHigh = adapterHigh, Id = id };
 
     // ---------- Windows ----------
