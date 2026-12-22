@@ -34,6 +34,20 @@ internal static class Manufacturer
         }
     }
 
+    /// <summary>Nom de l'outil prévu pour cette marque, ou null (autres marques : Windows Update seul).</summary>
+    public static string? ToolFor(string manufacturer)
+    {
+        var brand = manufacturer.ToUpperInvariant();
+        if (brand.Contains("DELL")) return "Dell Command | Update";
+        if (brand.Contains("LENOVO")) return "Lenovo System Update";
+        if (IsHp(brand)) return "HP Image Assistant";
+        return null;
+    }
+
+    // « HP » seul ou « Hewlett-Packard » ; pas « HPE » ni un mot qui contient « hp » par hasard.
+    private static bool IsHp(string brand) =>
+        brand.Contains("HEWLETT") || brand == "HP" || brand.StartsWith("HP ") || brand.StartsWith("HP,") || brand.Contains(" HP ");
+
     public static async Task<ManufacturerResult> RunAsync(bool bios, IProgress<string> log)
     {
         var name = Read();
@@ -48,7 +62,7 @@ internal static class Manufacturer
 
         if (brand.Contains("DELL")) return await DellAsync(bios, log);
         if (brand.Contains("LENOVO")) return await LenovoAsync(bios, log);
-        if (brand.Contains("HP") || brand.Contains("HEWLETT")) return await HpAsync(bios, log);
+        if (IsHp(brand)) return await HpAsync(bios, log);
         return new ManufacturerResult($"Pas d'outil prévu pour « {name} » : pilotes par Windows Update seulement.", false);
     }
 

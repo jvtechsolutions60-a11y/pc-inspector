@@ -1,0 +1,5 @@
+# Une clé d'envoi par technicien ou par clé USB : « nom:clé » (24 caractères au moins).
+# Créer une clé : python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+# Clé USB perdue : supprimer sa ligne et redémarrer le service. Les autres clés continuent de marcher.
+# Copier ce fichier en cles.txt (jamais dans Git, jamais dans Notion).
+cle-usb-1:REMPLACER-PAR-UNE-CLE-GENEREE

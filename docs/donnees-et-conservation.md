@@ -41,6 +41,7 @@ d'espace libre existe). À réexaminer si un cas réel le justifie.
 | Journaux des logiciels | Dossier JVTECH (ou clé USB) | Nom du PC, chemins, noms de logiciels. Mots de passe, jetons et secrets **masqués** automatiquement | 90 jours, purge au lancement |
 | « Journaux pour le support » | .zip créé sur clic dans le lanceur | Les 14 derniers jours des journaux ci-dessus | Le technicien décide ; à envoyer seulement à qui en a besoin |
 | Rapports clients (HTML, TXT, PDF, fiche, étiquette) | Là où le technicien les enregistre (`Rapports\Client\Date` par défaut) | Nom du client si saisi, nom du PC, utilisateur Windows, numéro de série, logiciels | **Pas de purge automatique** : ce sont des documents remis au client et la trace de l'intervention |
+| Copie des rapports en ligne (par défaut, sauf `envoi = non` dans `envoi.ini`) | Google Drive de JVTECH via la boîte de dépôt (ou serveur de l'atelier), un dossier par numéro de série (voir `envoi-rapports.md`) ; en attente d'envoi : `Paramètres\a-envoyer` sur la clé | Comme les rapports clients | Comme les rapports clients : pas de purge automatique |
 | Sauvegarde PC Migration | Disque externe du client | Les fichiers du client ; Wi-Fi et mots de passe chiffrés (`.jvenc`) | À effacer par le technicien après la restauration, avec l'accord du client |
 | Suivi PXE | Serveur de l'atelier | Numéro de série, modèle, état de préparation | Jusqu'à ce que le technicien les efface |
 

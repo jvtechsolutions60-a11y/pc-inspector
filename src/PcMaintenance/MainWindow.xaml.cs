@@ -28,9 +28,25 @@ public partial class MainWindow : Window
     // Réglages de l'onglet « Affichage et veille » : remis dans le rapport si la maintenance est lancée après.
     private readonly List<(string Step, string Result)> _displaySteps = new();
 
+    private bool _manufacturerTool = true;
+    private bool _nvidiaGpu = true;
+
+    /// <summary>Hauteur gardée pour le journal, même sur un petit écran de portable.</summary>
+    public const double JournalMinHeight = 180;
+
     public MainWindow()
     {
         InitializeComponent();
+        // Écran de portable (768 ou 900 pixels de haut) : la fenêtre ne dépasse pas la zone utile de l'écran.
+        var area = SystemParameters.WorkArea;
+        if (Height > area.Height) Height = area.Height;
+        if (Width > area.Width) Width = area.Width;
+    }
+
+    /// <summary>Le résumé et les étapes prennent au plus la place qui reste au-dessus du journal, puis défilent.</summary>
+    private void MainGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        TopScroll.MaxHeight = Math.Max(120, MainGrid.ActualHeight - JournalMinHeight);
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -40,8 +56,62 @@ public partial class MainWindow : Window
         Title = "PC Maintenance " + VersionText.Text;
         PortableText.Visibility = AppPaths.IsPortable ? Visibility.Visible : Visibility.Collapsed;
         LoadPack();
+        _ = ShowManufacturerAsync();
+        _ = ShowGpuAsync();
         _ = AnalyzeAsync();
         _ = CheckUpdateAsync();
+        // Lancé depuis la clé USB : rapport de PC Inspector tout de suite, état du PC à l'arrivée.
+        if (AppPaths.IsPortable) _ = AutoReportAsync("lancement depuis la clé", null);
+        else _ = SendReportsAsync();
+    }
+
+    /// <summary>Envoie au serveur JVTECH les rapports en attente (si envoi.ini est réglé) et l'écrit dans le journal.</summary>
+    private async Task SendReportsAsync()
+    {
+        if (await ReportUpload.SendPendingAsync() is { } sent && (sent.Sent > 0 || sent.Error is not null))
+            Log("Envoi des rapports : " + sent.Summary + (sent.Pending > 0 ? " (nouvel essai au prochain lancement)" : ""));
+    }
+
+    /// <summary>
+    /// Rapport complet de PC Inspector (toutes ses parties), enregistré sans rien demander dans le dossier du client
+    /// (sur la clé en mode clé USB), avec en tête les étapes de la maintenance si elle vient d'avoir lieu.
+    /// Ne bloque jamais : une partie qui ne répond pas est notée « non lue », un dossier refusé est remplacé par un autre.
+    /// </summary>
+    private async Task AutoReportAsync(string moment, IReadOnlyList<PcInspector.Models.InfoSection>? maintenance)
+    {
+        Log($"Rapport PC Inspector ({moment}) : analyse du PC…");
+        try
+        {
+            var info = ReportInfo.LoadDefaults();
+            info.Date = DateTime.Now;
+            info.Notes = $"Rapport PC Inspector fait automatiquement par PC Maintenance ({moment}).";
+            string pcName;
+            try { pcName = $"{PcInspector.Collectors.MachineIdentity.Model()} {PcInspector.Collectors.MachineIdentity.Serial()}".Trim(); }
+            catch (Exception) { pcName = Environment.MachineName; }
+            if (pcName.Length == 0) pcName = Environment.MachineName;
+
+            var sections = await PcInspector.Report.InspectorReport.CollectAsync(PcInspector.Report.InspectorReport.Collectors());
+            if (maintenance is not null) sections.InsertRange(0, maintenance);
+
+            var folder = AppPaths.ClientFolder(string.IsNullOrWhiteSpace(info.Client) ? pcName : info.Client, info.Date);
+            var what = maintenance is null ? "Rapport PC" : "Rapport PC apres maintenance";
+            var baseName = string.Join("_", new[] { what, info.JobNumber, pcName, info.Date.ToString("yyyy-MM-dd HH-mm") }
+                .Where(p => !string.IsNullOrWhiteSpace(p)));
+            var saved = await Task.Run(() => PcInspector.Report.InspectorReport.Save(info, sections, baseName, folder, pdf: false));
+            if (saved.Path is null)
+                Log("Rapport PC Inspector NON enregistré : " + string.Join(" ; ", saved.Problems) + $" (détail : {PcInspector.Report.InspectorReport.LogPath})");
+            else
+            {
+                Log($"Rapport PC Inspector {saved.ReportId} enregistré : " + saved.Path);
+                if (saved.Problems.Count > 0) Log("    dossier prévu refusé, enregistré ailleurs : " + string.Join(" ; ", saved.Problems));
+            }
+            await SendReportsAsync();
+        }
+        catch (Exception ex)
+        {
+            PcInspector.Report.InspectorReport.Log("ÉCHEC inattendu du rapport automatique : " + ex);
+            Log("Rapport PC Inspector impossible : " + ex.Message);
+        }
     }
 
     private async Task CheckUpdateAsync()
@@ -127,7 +197,7 @@ public partial class MainWindow : Window
         WuDetail.Text = "Recherche en cours…";
         try
         {
-            var updates = await Task.Run(() => WindowsUpdate.Create().Search());
+            var updates = await Task.Run(() => WindowsUpdate.Create().Search(withDrivers: true));
             var reboot = WindowsUpdate.IsRebootPending();
             SetCard(WuValue, updates.Count == 0 ? "À jour" : $"{updates.Count} en attente",
                 updates.Count == 0 && !reboot ? "OkBrush" : "WarningBrush");
@@ -180,7 +250,7 @@ public partial class MainWindow : Window
     private async void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (_running) return;
-        if (new[] { RestoreCheck, AdwCheck, CleanCheck, RepairCheck, WuCheck, WingetCheck, PackCheck }.All(c => c.IsChecked != true))
+        if (new[] { RestoreCheck, AdwCheck, CleanCheck, RepairCheck, ManufacturerCheck, GpuCheck, WuCheck, WingetCheck, PackCheck }.All(c => c.IsChecked != true))
         {
             MessageBox.Show(this, "Cocher au moins une étape.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
@@ -199,6 +269,8 @@ public partial class MainWindow : Window
             if (AdwCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("AdwCleaner", RunAdwCleanerAsync);
             if (CleanCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Nettoyage du PC", RunCleanupAsync);
             if (RepairCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Réparer Windows", RunRepairAsync);
+            if (ManufacturerCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilotes du constructeur", RunManufacturerAsync);
+            if (GpuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilote graphique NVIDIA et NVIDIA App", RunGpuDriverAsync);
             if (WuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mises à jour Windows", RunWindowsUpdateAsync);
             if (WingetCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mise à jour des logiciels", RunWingetAsync);
             if (PackCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Installation des logiciels", RunPackAsync);
@@ -210,21 +282,42 @@ public partial class MainWindow : Window
             SetRunning(false);
         }
 
-        _ = RecordAfterAsync();
+        // État « après », puis rapport complet de PC Inspector enregistré tout seul (trace de l'intervention sur ce PC),
+        // avant de proposer le redémarrage.
+        try { await RecordAfterAsync(); }
+        catch (Exception ex) { Log("Relecture de l'état après la maintenance impossible : " + ex.Message); }
+        await AutoReportAsync("fin de maintenance", _report.ToSections());
 
+        // Case « Redémarrer à la fin » : redémarrage automatique en 20 s, sans attendre personne devant le PC.
         if (RebootCheck.IsChecked == true && !_stopRequested)
         {
             RestartSoon();
             return;
         }
+        AskRestart(_stopRequested, _rebootRequired || WindowsUpdate.IsRebootPending());
+    }
 
-        if (_rebootRequired || WindowsUpdate.IsRebootPending())
-        {
-            var answer = MessageBox.Show(this, "Un redémarrage est nécessaire pour finir les mises à jour.\n\nRedémarrer le PC maintenant ?",
-                Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-            if (answer == MessageBoxResult.Yes)
-                Process.Start(new ProcessStartInfo(PcInspector.AppPaths.SystemTool("shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true });
-        }
+    /// <summary>Message de fin : maintenance terminée (ou arrêtée), et proposition de redémarrer le PC.</summary>
+    private void AskRestart(bool stopped, bool rebootNeeded)
+    {
+        var text = FinishMessage(stopped, rebootNeeded);
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        var answer = MessageBox.Show(this, text, Title, MessageBoxButton.YesNo,
+            rebootNeeded ? MessageBoxImage.Warning : MessageBoxImage.Information, MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes) { Log("Redémarrage remis à plus tard."); return; }
+        Log("Redémarrage du PC dans 5 secondes.");
+        Process.Start(new ProcessStartInfo(PcInspector.AppPaths.SystemTool("shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true });
+    }
+
+    internal static string FinishMessage(bool stopped, bool rebootNeeded)
+    {
+        var head = stopped ? "Maintenance arrêtée." : "Maintenance terminée.";
+        var why = rebootNeeded
+            ? "Un redémarrage est nécessaire pour finir les mises à jour."
+            : "Un redémarrage est conseillé pour finir proprement.";
+        return head + "\n\n" + why
+            + "\n\nRedémarrer le PC maintenant ?\n(Oui : redémarrage dans 5 secondes. Non : plus tard.)";
     }
 
     /// <summary>Redémarrage automatique dans 20 secondes, annulable (shutdown /a) tant qu'il n'a pas commencé.</summary>
@@ -306,7 +399,7 @@ public partial class MainWindow : Window
             lock (_installedUpdates) _installedUpdates.Clear();
             status.Report("Recherche des mises à jour…");
             var agent = WindowsUpdate.Create();
-            var updates = agent.Search();
+            var updates = agent.Search(withDrivers: true);
             log.Report(updates.Count == 0 ? "Aucune mise à jour à installer." : $"{updates.Count} mise(s) à jour trouvée(s).");
             if (updates.Count == 0) return "Windows est à jour.";
 
@@ -387,6 +480,8 @@ public partial class MainWindow : Window
         StopButton.Content = "Arrêter après l'étape";
         CleanCheck.IsEnabled = !running;
         RepairCheck.IsEnabled = !running;
+        ManufacturerCheck.IsEnabled = !running && _manufacturerTool;
+        GpuCheck.IsEnabled = !running && _nvidiaGpu;
         RefreshButton.IsEnabled = !running;
         WuCheck.IsEnabled = !running;
         WingetCheck.IsEnabled = !running;
@@ -469,6 +564,85 @@ public partial class MainWindow : Window
         if (result.RebootRequired) _rebootRequired = true;
         _report.Step("Réparer Windows (DISM + SFC)", result.Summary);
         _report.Detail("Réparation de Windows", result.Details);
+    }
+
+    private async Task RunManufacturerAsync()
+    {
+        Log("--- Pilotes du constructeur ---");
+        ManufacturerStatus.Text = "En cours, parfois 30 minutes ou plus (voir le journal)…";
+        // Pas de BIOS pendant une maintenance chez le client : trop risqué sans surveillance (coupure, batterie).
+        var result = await PcMaintenance.Preparation.Manufacturer.RunAsync(bios: false, new Progress<string>(Log));
+        ManufacturerStatus.Text = result.Summary;
+        if (result.RebootRequired) _rebootRequired = true;
+        Log("Pilotes du constructeur : " + result.Summary);
+        _report.Step("Pilotes du constructeur", result.Summary);
+    }
+
+    /// <summary>
+    /// Affiche l'outil prévu pour la marque. L'étape reste décochée par défaut (décision du 24/11/2026) : elle peut
+    /// durer longtemps. Sur une autre marque, elle est grisée : les pilotes passent par Windows Update.
+    /// </summary>
+    private async Task ShowManufacturerAsync()
+    {
+        var name = await Task.Run(PcMaintenance.Preparation.Manufacturer.Read);
+        var tool = PcMaintenance.Preparation.Manufacturer.ToolFor(name);
+        _manufacturerTool = tool is not null;
+        if (tool is null)
+        {
+            ManufacturerCheck.IsChecked = false;
+            ManufacturerCheck.IsEnabled = false;
+            ManufacturerStatus.Text = $"Pas d'outil prévu pour « {(name.Length == 0 ? "constructeur inconnu" : name)} » : les pilotes passent par Windows Update (étape 7).";
+            return;
+        }
+        ManufacturerStatus.Text = $"{name} : {tool}, installé avec winget si besoin. Pilotes et firmwares, sans le BIOS. Souvent 15 à 45 minutes.";
+    }
+
+    private async Task RunGpuDriverAsync()
+    {
+        Log("--- Pilote graphique NVIDIA et NVIDIA App ---");
+        GpuStatus.Text = "En cours, 10 à 30 minutes selon la connexion (voir le journal)…";
+        var result = await NvidiaDriver.RunAsync(new Progress<string>(Log));
+        GpuStatus.Text = result.Summary;
+        if (result.Installed) _rebootRequired = true;
+        Log("Pilote graphique : " + result.Summary);
+        _report.Step("Pilote graphique NVIDIA et NVIDIA App", result.Summary);
+    }
+
+    /// <summary>
+    /// Avant de cocher : version installée et dernière version du pilote NVIDIA et de NVIDIA App (lues sur nvidia.com).
+    /// L'étape reste décochée par défaut ; elle est grisée sans carte NVIDIA.
+    /// </summary>
+    private async Task ShowGpuAsync()
+    {
+        GpuStatus.Text = "Recherche de la carte graphique et du dernier pilote NVIDIA…";
+        NvidiaDriver.Status? status;
+        try { status = await NvidiaDriver.CheckAsync(); }
+        catch (Exception ex) { GpuStatus.Text = "Vérification impossible : " + ex.Message; return; }
+        _nvidiaGpu = status is not null;
+        if (status is null)
+        {
+            GpuCheck.IsChecked = false;
+            GpuCheck.IsEnabled = false;
+            GpuStatus.Text = "Pas de carte NVIDIA. Carte AMD : logiciel AMD Software ; carte Intel : Windows Update (étape 7).";
+            return;
+        }
+        GpuStatus.Text = GpuSummary(status);
+        GpuStatus.Foreground = (Brush)FindResource(status.DriverOutdated || status.AppOutdated ? "WarningBrush"
+            : status.LatestDriver is null ? "MutedTextBrush" : "OkBrush");
+    }
+
+    internal static string GpuSummary(NvidiaDriver.Status s)
+    {
+        var installed = s.Gpu.InstalledVersion ?? "inconnu";
+        var driver = s.LatestDriver is null
+            ? $"Pilote {installed} (dernière version introuvable sur nvidia.com)"
+            : s.DriverOutdated ? $"Pilote {installed} : le {s.LatestDriver} est disponible, à cocher"
+            : $"Pilote {installed} : à jour";
+        var app = s.AppInstalled is null ? "NVIDIA App absente"
+            : s.AppLatest is null ? $"NVIDIA App {s.AppInstalled}"
+            : s.AppOutdated ? $"NVIDIA App {s.AppInstalled} : la {s.AppLatest} est disponible"
+            : $"NVIDIA App {s.AppInstalled} : à jour";
+        return $"{s.Gpu.Name}. {driver}. {app}.";
     }
 
     private async Task RunAdwCleanerAsync()
@@ -614,6 +788,20 @@ public partial class MainWindow : Window
             Log("Passage à Windows 11 : " + error);
             MessageBox.Show(this, error, title, MessageBoxButton.OK, MessageBoxImage.Error);
         }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    private void Listing_Click(object sender, RoutedEventArgs e) => new ListingWindow { Owner = this }.Show();
+
+    /// <summary>Impression directe sur l'étiqueteuse choisie dans la fenêtre d'impression de Windows (comme PC Inspector).</summary>
+    private void Label_Click(object sender, RoutedEventArgs e)
+    {
+        var info = ReportInfo.LoadDefaults();
+        info.Date = DateTime.Now;
+        try { LabelPrinter.Print(this, info); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Printing.PrintSystemException or System.IO.IOException)
+        {
+            MessageBox.Show(this, "Impression impossible : " + ex.Message, "Étiquette PC", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void OpenWindowsUpdate_Click(object sender, RoutedEventArgs e) =>

@@ -88,6 +88,10 @@ public partial class MainWindow : Window
         PortableText.Visibility = AppPaths.IsPortable ? Visibility.Visible : Visibility.Collapsed;
         Loaded += async (_, _) =>
         {
+            // Clé réglée pour Google Drive mais pas encore connectée : on propose la connexion (une seule fois).
+            await ConnectGoogleDriveIfNeededAsync();
+            // Rapports pas encore partis (clé utilisée sans Internet) : nouvel essai à chaque lancement.
+            _ = ReportUpload.SendPendingAsync();
             if (await Updater.CheckAsync() is not { } update) return;
             _updateUrl = update.Url;
             UpdateText.Text = $"Nouvelle version {update.Tag} : télécharger";
@@ -369,25 +373,45 @@ public partial class MainWindow : Window
         try
         {
             // Le rapport contient tous les onglets, y compris ceux pas encore ouverts.
-            // Tous en même temps : ceux déjà lus en arrière-plan sont immédiats.
-            var sections = (await Task.WhenAll(_collectors.Select(c => _cache.TryGetValue(c, out var cached)
-                ? Task.FromResult(cached) : SectionAsync(c, refresh: false)))).ToList();
-            for (var i = 0; i < _collectors.Count; i++) _cache[_collectors[i]] = sections[i];
+            // Tous en même temps : ceux déjà lus en arrière-plan sont immédiats. Une partie qui ne répond pas
+            // ne bloque plus le rapport : elle y est notée « non lue ».
+            var tasks = _collectors.Select(c => _cache.TryGetValue(c, out var cached)
+                ? Task.FromResult(cached) : SectionAsync(c, refresh: false)).ToList();
+            var sections = await InspectorReport.Finish(_collectors, tasks, InspectorReport.DefaultBudget);
+            for (var i = 0; i < _collectors.Count; i++)
+                if (tasks[i].Status == TaskStatus.RanToCompletion) _cache[_collectors[i]] = sections[i];
 
-            // PDF d'abord ; sans Edge ni Chrome, la page web (même contenu, imprimable depuis le navigateur).
-            var path = System.IO.Path.Combine(folder, baseName + ".pdf");
-            try { await Task.Run(() => ReportWriter.Write(path, info, sections)); }
-            catch (System.IO.IOException)
-            {
-                path = System.IO.Path.Combine(folder, baseName + ".html");
-                await Task.Run(() => ReportWriter.Write(path, info, sections));
-            }
+            // Page web toujours enregistrée ; PDF à côté si Edge ou Chrome y arrive ; autre dossier si Documents est refusé.
+            ShowStatus("Enregistrement du rapport…");
+            var saved = await Task.Run(() => InspectorReport.Save(info, sections, baseName, folder, pdf: true));
             ShowStatus(null);
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            if (saved.Path is null)
+            {
+                MessageBox.Show(this, "Impossible d'enregistrer le rapport :\n\n" + string.Join("\n", saved.Problems.Take(8)) +
+                    $"\n\nDétail : {InspectorReport.LogPath}", "Exporter le rapport", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            if (!saved.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+                MessageBox.Show(this, $"Le dossier prévu est refusé par Windows : rapport enregistré dans\n{System.IO.Path.GetDirectoryName(saved.Path)}",
+                    "Exporter le rapport", MessageBoxButton.OK, MessageBoxImage.Information);
+            try { Process.Start(new ProcessStartInfo(saved.Path) { UseShellExecute = true }); }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or System.IO.IOException)
+            {
+                // Aucun programme pour ouvrir le fichier : on montre le dossier.
+                try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{saved.Path}\"") { UseShellExecute = true }); }
+                catch (Exception) { }
+            }
+
+            // Copie au serveur JVTECH (si envoi.ini est réglé) : le rapport n'est plus perdu avec la clé.
+            if (await ReportUpload.SendPendingAsync() is { } sent)
+                ShowStatus(sent.Pending == 0 && sent.Error is null
+                    ? $"Rapport {saved.ReportId} envoyé en ligne."
+                    : $"Rapport {saved.ReportId} gardé en attente d'envoi ({sent.Error ?? "serveur injoignable"}) : nouvel essai au prochain lancement.");
         }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             ShowStatus(null);
+            InspectorReport.Log("ÉCHEC inattendu : " + ex);
             MessageBox.Show(this, "Impossible d'enregistrer le rapport : " + ex.Message, "Exporter le rapport",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -395,6 +419,41 @@ public partial class MainWindow : Window
         {
             ExportButton.IsEnabled = true;
             HealthExportButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// Connexion unique de la clé USB au Google Drive de JVTECH (envoi.ini avec destination = google-drive, client_id
+    /// et client_secret remplis). Le navigateur s'ouvre ; une fois l'accès accepté, le jeton et le dossier sont
+    /// écrits dans envoi.ini.
+    /// </summary>
+    private async Task ConnectGoogleDriveIfNeededAsync()
+    {
+        var settings = ReportUpload.Settings.Load();
+        if (!settings.NeedsGoogleConnection) return;
+        if (MessageBox.Show(this,
+                "Cette clé USB n'est pas encore connectée au Google Drive de JVTECH.\n\n" +
+                "La page de connexion Google va s'ouvrir dans le navigateur : choisir le compte JVTECH et accepter.\n" +
+                "PC Inspector n'aura accès qu'aux rapports qu'il dépose, jamais au reste du Drive.\n\nConnecter maintenant ?",
+                "Envoi des rapports", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+        ShowStatus("Connexion à Google Drive : terminer dans le navigateur…");
+        try
+        {
+            var (token, folder) = await Task.Run(() => GoogleDrive.Connect(settings, GoogleDrive.WebHttp, TimeSpan.FromMinutes(5)));
+            var ini = System.IO.File.ReadAllText(ReportUpload.SettingsPath, Encoding.UTF8);
+            System.IO.File.WriteAllText(ReportUpload.SettingsPath, ReportUpload.WithGoogleConnection(ini, token, folder), new UTF8Encoding(false));
+            InspectorReport.Log("Envoi des rapports : clé connectée à Google Drive (dossier « " + GoogleDrive.RootFolderName + " »).");
+            ShowStatus(null);
+            MessageBox.Show(this, $"Clé USB connectée. Les rapports seront déposés dans Google Drive, dossier « {GoogleDrive.RootFolderName} ».",
+                "Envoi des rapports", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(null);
+            InspectorReport.Log("Envoi des rapports : connexion Google Drive impossible : " + ex.Message);
+            MessageBox.Show(this, "Connexion à Google Drive impossible :\n\n" + ex.Message + "\n\nLes rapports restent sur la clé ; réessayer au prochain lancement.",
+                "Envoi des rapports", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -438,17 +497,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private static InfoSection CollectSafely(ICollector collector)
-    {
-        try
-        {
-            return collector.Collect();
-        }
-        catch (Exception ex)
-        {
-            return new InfoSection(collector.Title) { Error = $"Impossible de lire ces informations : {ex.Message}" };
-        }
-    }
+    private static InfoSection CollectSafely(ICollector collector) => InspectorReport.CollectSafely(collector);
 
     private void PeripheralTest_Click(object sender, RoutedEventArgs e) => new PeripheralTestWindow { Owner = this }.Show();
 
@@ -477,6 +526,7 @@ public partial class MainWindow : Window
         var folder = AppPaths.ClientFolder(string.IsNullOrWhiteSpace(info.Client) ? pcName : info.Client, info.Date);
         var baseName = $"Fiche-suivi_{pcName}_{info.Date:yyyy-MM-dd HH-mm}";
         foreach (var c in System.IO.Path.GetInvalidFileNameChars()) baseName = baseName.Replace(c, '-');
+        baseName = System.IO.Path.GetFileNameWithoutExtension(InspectorReport.FitPath(folder, baseName + ".html"));
         var path = System.IO.Path.Combine(folder, baseName + ".pdf");
         ShowStatus("Fiche de suivi : bilan du PC en cours…");
         try

@@ -149,4 +149,78 @@ public class DiskHealthTests
         var r = DiskHealth.JudgeAta(new Dictionary<byte, DiskHealth.SmartAttribute>(), new Dictionary<byte, byte>(), predictFailure: true);
         Assert.AreEqual(Severity.Critical, r.Problems.Single().Severity);
     }
+
+    // ---------- Résumé façon Hard Disk Sentinel : condition, durée restante, conclusion ----------
+
+    private static string? Value(DiskHealthResult r, string label) => r.Lines.FirstOrDefault(l => l.Label == label).Value;
+
+    [TestMethod]
+    public void Nvme_ConditionEtConclusion()
+    {
+        var r = DiskHealth.JudgeNvme(NvmeLog(used: 7));
+        StringAssert.Contains(Value(r, "Condition"), "93 %");
+        StringAssert.Contains(Value(r, "Conclusion"), "Aucune action");
+        Assert.IsNotNull(Value(r, "Durée restante estimée"));
+    }
+
+    [TestMethod]
+    public void Nvme_UseeAuDela_ConditionZeroEtRemplacer()
+    {
+        var r = DiskHealth.JudgeNvme(NvmeLog(used: 130));
+        StringAssert.Contains(Value(r, "Condition"), "0 %");
+        StringAssert.Contains(Value(r, "Conclusion"), "remplacer");
+    }
+
+    [TestMethod]
+    public void DureeRestante_Calcul()
+    {
+        // 459 jours de fonctionnement et 7 % d'usure : 93/7 × 459 jours ≈ 16,7 ans → plus de 10 ans.
+        Assert.AreEqual("plus de 10 ans de fonctionnement au rythme actuel", DiskHealthResult.RemainingLife(93, 459 * 24));
+        // 2 ans de fonctionnement, 50 % d'usure : encore environ 2 ans.
+        StringAssert.StartsWith(DiskHealthResult.RemainingLife(50, 2 * 365 * 24), "environ 2 ans");
+        // 1 an, 90 % d'usure : environ 1 mois et demi.
+        StringAssert.Contains(DiskHealthResult.RemainingLife(10, 365 * 24), "mois");
+        Assert.IsNull(DiskHealthResult.RemainingLife(90, null), "temps de fonctionnement inconnu");
+        StringAssert.Contains(DiskHealthResult.RemainingLife(100, 5000), "trop faible");
+    }
+
+    [TestMethod]
+    public void Ata_SsdSamsung_ConditionEtDonneesEcrites()
+    {
+        // 177 = usure Samsung (valeur normalisée 93), 241 = secteurs de 512 octets écrits, 9 = heures.
+        var attrs = DiskHealth.ParseAttributes(AtaTable((177, 93, 120), (241, 99, 2_000_000_000), (9, 99, 11000)));
+        var r = DiskHealth.JudgeAta(attrs, new Dictionary<byte, byte>(), false, "Samsung SSD 870 EVO 500GB");
+        StringAssert.Contains(Value(r, "Condition"), "93 %");
+        Assert.IsNotNull(Value(r, "Données écrites"));
+        StringAssert.Contains(Value(r, "Conclusion"), "Aucune action");
+    }
+
+    [TestMethod]
+    public void Ata_UniteInconnue_PasDeDonneesEcrites()
+    {
+        var attrs = DiskHealth.ParseAttributes(AtaTable((241, 100, 123456)));
+        Assert.IsNull(DiskHealth.BytesWritten(attrs, "MarqueInconnue SSD 256"));
+        Assert.IsNull(DiskHealth.BytesWritten(attrs, null));
+        Assert.AreEqual(123456UL * 512, DiskHealth.BytesWritten(attrs, "CT500MX500SSD1"));
+        Assert.AreEqual(123456UL << 30, DiskHealth.BytesWritten(attrs, "SanDisk SSD PLUS 480GB"));
+    }
+
+    [TestMethod]
+    public void Ata_DisqueDur_PasDeCondition_ConclusionSelonProblemes()
+    {
+        var sain = DiskHealth.JudgeAta(DiskHealth.ParseAttributes(AtaTable((5, 100, 0), (9, 90, 30000))), new Dictionary<byte, byte>(), false, "ST1000DM010");
+        Assert.IsNull(Value(sain, "Condition"));
+        StringAssert.Contains(Value(sain, "Conclusion"), "Aucune action");
+        var abime = DiskHealth.JudgeAta(DiskHealth.ParseAttributes(AtaTable((197, 100, 2))), new Dictionary<byte, byte>(), false);
+        StringAssert.Contains(Value(abime, "Conclusion"), "remplacer");
+        Assert.IsTrue(Value(abime, "Conclusion")!.StartsWith("✘"));
+    }
+
+    [TestMethod]
+    public void Ata_SsdPresqueUse_Orange()
+    {
+        var r = DiskHealth.JudgeAta(DiskHealth.ParseAttributes(AtaTable((231, 15, 0), (9, 100, 20000))), new Dictionary<byte, byte>(), false);
+        Assert.IsTrue(Value(r, "Condition")!.StartsWith("!"));
+        StringAssert.Contains(Value(r, "Conclusion"), "surveiller");
+    }
 }

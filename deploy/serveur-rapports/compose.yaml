@@ -1,0 +1,36 @@
+# Dépôt des rapports JVTECH : à lancer sur le serveur de l'atelier (application Docker de TrueNAS, ou VM/LXC Proxmox).
+# Voir docs/envoi-rapports.md. Rien n'est lancé tant que cles.txt et le Caddyfile ne sont pas remplis.
+services:
+  depot:
+    image: python:3.13-slim
+    restart: unless-stopped
+    user: "3001:3001"            # compte dédié, propriétaire du dossier des rapports (pas root)
+    command: ["python", "/app/depot_rapports.py"]
+    environment:
+      DEPOT_DOSSIER: /donnees/rapports
+      DEPOT_CLES: /config/cles.txt
+      DEPOT_ECOUTE: 0.0.0.0      # joignable seulement par Caddy, sur le réseau interne de Docker
+      DEPOT_PORT: "8088"
+      DEPOT_TAILLE_MAX_MO: "25"
+    volumes:
+      - ./depot_rapports.py:/app/depot_rapports.py:ro
+      - ./cles.txt:/config/cles.txt:ro
+      - /mnt/sauvegardes/rapports-jvtech:/donnees/rapports   # dataset TrueNAS à créer (à adapter)
+    networks: [interne]
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - "443:443"                # seul port à ouvrir sur la box, vers ce serveur
+      - "80:80"                  # pour le certificat Let's Encrypt, redirigé vers HTTPS
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-donnees:/data
+    networks: [interne]
+
+networks:
+  interne: {}
+
+volumes:
+  caddy-donnees: {}

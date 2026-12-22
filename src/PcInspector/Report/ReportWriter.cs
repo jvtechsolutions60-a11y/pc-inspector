@@ -30,6 +30,7 @@ public static class ReportWriter
         var sb = new StringBuilder();
         var title = string.IsNullOrWhiteSpace(info.Company) ? $"Rapport {AppInfo.Product}" : $"Rapport {info.Company}";
         sb.AppendLine(title).AppendLine(new string('=', title.Length));
+        AppendTextLine(sb, "Rapport n°", info.ReportId);
         AppendTextLine(sb, "Date", info.Date.ToString("dd/MM/yyyy HH:mm"));
         AppendTextLine(sb, "Client", info.Client);
         AppendTextLine(sb, "Intervention n°", info.JobNumber);
@@ -76,6 +77,7 @@ public static class ReportWriter
         {
             if (!string.IsNullOrWhiteSpace(value)) sb.AppendLine($"<tr><th>{label}</th><td>{E(value)}</td></tr>");
         }
+        Meta("Rapport n°", info.ReportId);
         Meta("Date", info.Date.ToString("dd/MM/yyyy HH:mm"));
         Meta("Client", info.Client);
         Meta("Intervention n°", info.JobNumber);
