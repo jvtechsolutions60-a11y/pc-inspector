@@ -212,6 +212,12 @@ public partial class MainWindow : Window
 
         _ = RecordAfterAsync();
 
+        if (RebootCheck.IsChecked == true && !_stopRequested)
+        {
+            RestartSoon();
+            return;
+        }
+
         if (_rebootRequired || WindowsUpdate.IsRebootPending())
         {
             var answer = MessageBox.Show(this, "Un redémarrage est nécessaire pour finir les mises à jour.\n\nRedémarrer le PC maintenant ?",
@@ -219,6 +225,27 @@ public partial class MainWindow : Window
             if (answer == MessageBoxResult.Yes)
                 Process.Start(new ProcessStartInfo(PcInspector.AppPaths.SystemTool("shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true });
         }
+    }
+
+    /// <summary>Redémarrage automatique dans 20 secondes, annulable (shutdown /a) tant qu'il n'a pas commencé.</summary>
+    private void RestartSoon()
+    {
+        var shutdown = PcInspector.AppPaths.SystemTool("shutdown.exe");
+        Log("Redémarrage du PC dans 20 secondes.");
+        try
+        {
+            Process.Start(new ProcessStartInfo(shutdown, "/r /t 20 /c \"Maintenance JVTECH terminée : redémarrage pour finir les mises à jour.\"") { UseShellExecute = false, CreateNoWindow = true });
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Log("Redémarrage impossible : " + ex.Message + ". Redémarrer le PC à la main.");
+            return;
+        }
+        var answer = MessageBox.Show(this, "Maintenance terminée. Le PC redémarre dans 20 secondes.\n\nCliquer sur Annuler pour ne pas redémarrer.",
+            Title, MessageBoxButton.OKCancel, MessageBoxImage.Information, MessageBoxResult.OK);
+        if (answer != MessageBoxResult.Cancel) return;
+        var cancel = PcInspector.ProcessRunner.Run(shutdown, "/a", null, TimeSpan.FromSeconds(10));
+        Log(cancel.ExitCode == 0 ? "Redémarrage annulé." : "Annulation trop tardive : le redémarrage était déjà lancé.");
     }
 
     /// <summary>Relit l'état du PC et le note comme « Après » dans le rapport.</summary>
@@ -354,6 +381,7 @@ public partial class MainWindow : Window
         RestoreCheck.IsEnabled = !running;
         AdwCheck.IsEnabled = !running;
         PackCheck.IsEnabled = !running;
+        RebootCheck.IsEnabled = !running;
         PackList.IsEnabled = !running;
         StopButton.IsEnabled = running;
         StopButton.Content = "Arrêter après l'étape";
