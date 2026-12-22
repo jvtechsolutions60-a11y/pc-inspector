@@ -16,7 +16,7 @@ internal static class Display
     public static List<string> Run(IProgress<string> log)
     {
         var done = new List<string>();
-        foreach (var line in Resolutions())
+        foreach (var line in MaxResolutions())
         {
             log.Report(line);
             done.Add(line);
@@ -27,7 +27,8 @@ internal static class Display
 
     // ---------- Résolution ----------
 
-    private static IEnumerable<string> Resolutions()
+    /// <summary>Chaque écran à sa résolution la plus haute ; aussi utilisé par l'onglet « Affichage et veille ».</summary>
+    internal static IEnumerable<string> MaxResolutions()
     {
         for (uint i = 0; ; i++)
         {
