@@ -13,6 +13,10 @@
                 <Setter Property="Margin" Value="0,0,10,0"/>
                 <Setter Property="Padding" Value="12,6"/>
             </Style>
+            <!-- Texte sous chaque étape -->
+            <Style x:Key="StepStatus" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                <Setter Property="Margin" Value="26,2,0,0"/>
+            </Style>
             <!-- Texte sous une étape, dans la grille à 3 colonnes : 2 lignes au plus, texte entier au survol -->
             <Style x:Key="StepCellStatus" TargetType="TextBlock" BasedOn="{StaticResource StepStatus}">
                 <Setter Property="TextTrimming" Value="WordEllipsis"/>
@@ -25,10 +29,6 @@
                 <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
             </Style>
 
-            <!-- Texte sous chaque étape -->
-            <Style x:Key="StepStatus" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
-                <Setter Property="Margin" Value="26,2,0,0"/>
-            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
