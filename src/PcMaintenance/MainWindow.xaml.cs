@@ -56,6 +56,10 @@ public partial class MainWindow : Window
         Title = "PC Maintenance " + VersionText.Text;
         PortableText.Visibility = AppPaths.IsPortable ? Visibility.Visible : Visibility.Collapsed;
         LoadPack();
+        ShowDoneSteps();
+        var batteryTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        batteryTimer.Tick += (_, _) => ShowBattery();
+        batteryTimer.Start();
         _ = ShowManufacturerAsync();
         _ = ShowGpuAsync();
         _ = AnalyzeAsync();
@@ -132,6 +136,7 @@ public partial class MainWindow : Window
         {
             ShowWindowsVersion();
             ShowFreeSpace();
+            ShowBattery();
             await Task.WhenAll(ShowActivationAsync(), RefreshWindowsUpdateAsync(), RefreshWingetAsync());
         }
         finally
@@ -154,8 +159,10 @@ public partial class MainWindow : Window
     {
         var version = WindowsVersion.Read();
         SetCard(Win11Value, version.IsWindows11 ? "Oui" : "Non", version.IsWindows11 ? "OkBrush" : "WarningBrush");
-        Win11Detail.Text = $"{version.Name} {version.DisplayVersion} (build {version.Build})".Replace("  ", " ")
-            + (version.IsWindows11 ? "" : "\nCompatibilité : voir PC Inspector, onglet Windows 11.");
+        Win11Detail.Text = version.IsWindows11
+            ? $"{version.DisplayVersion} (build {version.Build})"
+            : "Compatibilité : voir PC Inspector";
+        Win11Card.ToolTip = $"{version.Name} {version.DisplayVersion} (build {version.Build})".Replace("  ", " ");
     }
 
     private async Task ShowActivationAsync()
@@ -171,7 +178,19 @@ public partial class MainWindow : Window
             _ => ("?", "DangerBrush"),
         };
         SetCard(ActivationValue, text, brush);
-        ActivationDetail.Text = activation.Text;
+        ActivationDetail.Text = Activation.Edition(activation.Text);
+        ActivationCard.ToolTip = activation.Text;
+    }
+
+    /// <summary>Cadre « Batterie » : seulement sur un portable, relu toutes les minutes.</summary>
+    private void ShowBattery()
+    {
+        var battery = Battery.Read();
+        BatteryCard.Visibility = battery is null ? Visibility.Collapsed : Visibility.Visible;
+        if (battery is null) return;
+        SetCard(BatteryValue, battery.Percent is { } p ? p + " %" : "?",
+            battery.Percent is null ? null : battery.Percent < 20 && !battery.OnMains ? "DangerBrush" : battery.Percent < 40 ? "WarningBrush" : "OkBrush");
+        BatteryDetail.Text = battery.OnMains ? "Sur secteur" : "Sur batterie : brancher le chargeur";
     }
 
     private void ShowFreeSpace()
@@ -182,7 +201,8 @@ public partial class MainWindow : Window
             var free = (ulong)drive.AvailableFreeSpace;
             var percent = 100.0 * free / drive.TotalSize;
             SetCard(SpaceValue, Cleanup.Size(free), percent < 10 ? "DangerBrush" : percent < 20 ? "WarningBrush" : "OkBrush");
-            SpaceDetail.Text = $"sur {Cleanup.Size((ulong)drive.TotalSize)} ({drive.Name.TrimEnd('\\')}, {percent:0} % libre)";
+            SpaceDetail.Text = $"sur {Cleanup.Size((ulong)drive.TotalSize)} ({percent:0} %)";
+            SpaceCard.ToolTip = $"Disque {drive.Name.TrimEnd('\\')} : {Cleanup.Size(free)} libres sur {Cleanup.Size((ulong)drive.TotalSize)} ({percent:0} % libre)";
         }
         catch (Exception ex) when (ex is System.IO.IOException or ArgumentException or UnauthorizedAccessException)
         {
@@ -199,24 +219,34 @@ public partial class MainWindow : Window
         {
             var updates = await Task.Run(() => WindowsUpdate.Create().Search(withDrivers: true));
             var reboot = WindowsUpdate.IsRebootPending();
+            var drivers = updates.Count(u => u.IsDriver);
             SetCard(WuValue, updates.Count == 0 ? "À jour" : $"{updates.Count} en attente",
                 updates.Count == 0 && !reboot ? "OkBrush" : "WarningBrush");
-            var titles = updates.Take(3).Select(u => "• " + u.Title).ToList();
-            if (updates.Count > 3) titles.Add($"… et {updates.Count - 3} autre(s)");
-            if (reboot) titles.Insert(0, "Redémarrage en attente pour finir une installation.");
             var failed = await Task.Run(() => PcInspector.WindowsUpdateFailures.Read());
             if (!_running) _failedUpdates = failed ?? new List<PcInspector.WindowsUpdateFailures.Failure>();
+            // Une ligne dans le cadre ; la liste complète (pilotes à part) au survol.
+            WuDetail.Text = reboot ? "Redémarrage en attente"
+                : failed is { Count: > 0 } ? $"⚠ {failed.Count} en échec répété"
+                : drivers > 0 ? $"dont {drivers} pilote(s)"
+                : updates.Count == 0 ? "Rien à installer" : "Liste au survol";
+            var tip = new List<string>();
+            if (reboot) tip.Add("Redémarrage en attente pour finir une installation.");
+            if (drivers > 0) tip.Add($"Pilotes à installer ({drivers}) :");
+            tip.AddRange(updates.Where(u => u.IsDriver).Select(u => "  • " + u.Title));
+            if (updates.Count > drivers) tip.Add($"Mises à jour ({updates.Count - drivers}) :");
+            tip.AddRange(updates.Where(u => !u.IsDriver).Select(u => "  • " + u.Title));
             if (failed is { Count: > 0 })
             {
-                titles.Add($"⚠ {failed.Count} en échec répété : " + string.Join(" ; ", failed.Take(2).Select(f => $"{f.Title} ({f.Code}, {f.Meaning})")));
+                tip.Add($"En échec répété ({failed.Count}) :");
+                tip.AddRange(failed.Select(f => $"  • {f.Title} ({f.Code}, {f.Meaning})"));
             }
-            WuDetail.Text = titles.Count == 0 ? "Aucune mise à jour à installer." : string.Join("\n", titles);
-            WuDetail.ToolTip = updates.Count == 0 ? null : string.Join("\n", updates.Select(u => u.Title));
+            WuCard.ToolTip = tip.Count == 0 ? null : string.Join("\n", tip);
         }
         catch (Exception ex) when (WindowsUpdate.IsExpected(ex))
         {
             SetCard(WuValue, "?", "DangerBrush");
-            WuDetail.Text = "Recherche impossible : " + WindowsUpdate.Describe(ex);
+            WuDetail.Text = "Recherche impossible";
+            WuCard.ToolTip = "Recherche impossible : " + WindowsUpdate.Describe(ex);
         }
     }
 
@@ -228,15 +258,14 @@ public partial class MainWindow : Window
         if (result.Updates is not { } updates)
         {
             SetCard(WingetValue, "?", "DangerBrush");
-            WingetDetail.Text = result.Error;
+            WingetDetail.Text = "Recherche impossible";
+            WingetCard.ToolTip = result.Error;
             return;
         }
         _wingetUpdates = updates;
         SetCard(WingetValue, updates.Count == 0 ? "À jour" : $"{updates.Count} à mettre à jour", updates.Count == 0 ? "OkBrush" : "WarningBrush");
-        var names = updates.Take(3).Select(u => $"• {u.Name} {u.Installed} → {u.Available}").ToList();
-        if (updates.Count > 3) names.Add($"… et {updates.Count - 3} autre(s)");
-        WingetDetail.Text = names.Count == 0 ? "Tous les logiciels connus de winget sont à jour." : string.Join("\n", names);
-        WingetDetail.ToolTip = updates.Count == 0 ? null : string.Join("\n", updates.Select(u => $"{u.Name} {u.Installed} → {u.Available}"));
+        WingetDetail.Text = updates.Count == 0 ? "Tout est à jour" : "Liste au survol";
+        WingetCard.ToolTip = updates.Count == 0 ? null : string.Join("\n", updates.Select(u => $"• {u.Name} {u.Installed} → {u.Available}"));
     }
 
     private void SetCard(TextBlock value, string text, string? brush)
@@ -265,15 +294,15 @@ public partial class MainWindow : Window
         Log("===== Début de la maintenance =====");
         try
         {
-            if (RestoreCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Point de restauration", RunRestorePointAsync);
-            if (AdwCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("AdwCleaner", RunAdwCleanerAsync);
-            if (CleanCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Nettoyage du PC", RunCleanupAsync);
-            if (RepairCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Réparer Windows", RunRepairAsync);
-            if (ManufacturerCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilotes du constructeur", RunManufacturerAsync);
-            if (GpuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Pilote graphique NVIDIA et NVIDIA App", RunGpuDriverAsync);
-            if (WuCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mises à jour Windows", RunWindowsUpdateAsync);
-            if (WingetCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Mise à jour des logiciels", RunWingetAsync);
-            if (PackCheck.IsChecked == true && !_stopRequested) await SafeStepAsync("Installation des logiciels", RunPackAsync);
+            if (RestoreCheck.IsChecked == true && !_stopRequested && await SafeStepAsync("Point de restauration", RunRestorePointAsync)) RememberDone("Restore");
+            if (AdwCheck.IsChecked == true && !_stopRequested && await SafeStepAsync("AdwCleaner", RunAdwCleanerAsync)) RememberDone("Adw");
+            if (CleanCheck.IsChecked == true && !_stopRequested && await SafeStepAsync("Nettoyage du PC", RunCleanupAsync)) RememberDone("Clean");
+            if (RepairCheck.IsChecked == true && !_stopRequested && await SafeStepAsync("Réparer Windows", RunRepairAsync)) RememberDone("Repair");
+            if (ManufacturerCheck.IsChecked == true && !_stopRequested && await SafeStepAsync("Pilotes du constructeur", RunManufacturerAsync)) RememberDone("Manufacturer");
+            if (GpuCheck.IsChecked == true && !_stopRequested && await SafeStepAsync("Pilote graphique NVIDIA et NVIDIA App", RunGpuDriverAsync)) RememberDone("Gpu");
+            if (WuCheck.IsChecked == true && !_stopRequested && await SafeStepAsync("Mises à jour Windows", RunWindowsUpdateAsync)) RememberDone("Wu");
+            if (WingetCheck.IsChecked == true && !_stopRequested && await SafeStepAsync("Mise à jour des logiciels", RunWingetAsync)) RememberDone("Winget");
+            if (PackCheck.IsChecked == true && !_stopRequested && await SafeStepAsync("Installation des logiciels", RunPackAsync)) RememberDone("Pack");
             Log(_stopRequested ? "===== Maintenance arrêtée =====" : "===== Maintenance terminée =====");
         }
         finally
@@ -350,16 +379,55 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Une étape qui plante est notée dans le journal et le rapport, puis la maintenance passe à la suivante.</summary>
-    private async Task SafeStepAsync(string title, Func<Task> step)
+    private async Task<bool> SafeStepAsync(string title, Func<Task> step)
     {
-        try { await step(); }
+        try { await step(); return true; }
         catch (Exception ex)
         {
             var file = CrashGuard.Write(ex, fatal: false);
             Log($"{title} : erreur imprévue ({ex.Message}), étape suivante.");
             if (file is not null) Log("    Détail enregistré dans " + file);
             _report.Step(title, "Non fait : erreur imprévue (" + ex.Message + ")");
+            return false;
         }
+    }
+
+    // ---------- Étapes déjà faites sur ce PC ----------
+
+    /// <summary>Étapes dont il suffit qu'elles aient été faites une fois (les mises à jour, elles, se recomptent à chaque analyse).</summary>
+    private (CheckBox Check, TextBlock Status)? StepControls(string key) => key switch
+    {
+        "Restore" => (RestoreCheck, RestoreStatus),
+        "Adw" => (AdwCheck, AdwStatus),
+        "Clean" => (CleanCheck, CleanStatus),
+        "Repair" => (RepairCheck, RepairStatus),
+        "Manufacturer" => (ManufacturerCheck, ManufacturerStatus),
+        "Gpu" => (GpuCheck, GpuStatus),
+        "Pack" => (PackCheck, PackStatus),
+        _ => null,
+    };
+
+    private void RememberDone(string key)
+    {
+        if (StepControls(key) is null) return;
+        StepMemory.Save(Environment.MachineName, key);
+        if (StepControls(key) is { } c) c.Check.Foreground = (Brush)FindResource("OkBrush");
+    }
+
+    /// <summary>Au lancement : étapes faites ces 3 derniers jours en vert et décochées (on peut les recocher).</summary>
+    private void ShowDoneSteps()
+    {
+        foreach (var key in StepMemory.Read(Environment.MachineName).Keys) ShowIfDone(key);
+    }
+
+    private void ShowIfDone(string key)
+    {
+        if (StepControls(key) is not { } c || !StepMemory.Read(Environment.MachineName).TryGetValue(key, out var when)) return;
+        c.Check.IsChecked = false;
+        var ok = (Brush)FindResource("OkBrush");
+        c.Check.Foreground = ok;
+        c.Status.Foreground = ok;
+        c.Status.Text = $"✓ Déjà fait le {when:dd/MM à HH:mm}. Recocher pour refaire.";
     }
 
     private async Task RunCleanupAsync()
@@ -595,6 +663,7 @@ public partial class MainWindow : Window
             return;
         }
         ManufacturerStatus.Text = $"{name} : {tool}, installé avec winget si besoin. Pilotes et firmwares, sans le BIOS. Souvent 15 à 45 minutes.";
+        ShowIfDone("Manufacturer");
     }
 
     private async Task RunGpuDriverAsync()
@@ -629,6 +698,7 @@ public partial class MainWindow : Window
         GpuStatus.Text = GpuSummary(status);
         GpuStatus.Foreground = (Brush)FindResource(status.DriverOutdated || status.AppOutdated ? "WarningBrush"
             : status.LatestDriver is null ? "MutedTextBrush" : "OkBrush");
+        if (!status.DriverOutdated && !status.AppOutdated) ShowIfDone("Gpu");
     }
 
     internal static string GpuSummary(NvidiaDriver.Status s)

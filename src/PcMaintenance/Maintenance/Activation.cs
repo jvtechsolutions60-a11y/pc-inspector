@@ -17,6 +17,13 @@ internal sealed record Activation(ActivationState State, string Text)
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>Édition lue dans la 1re ligne de slmgr /xpr : « Windows(R), Professional edition: » → « Windows Professional edition ».</summary>
+    public static string Edition(string slmgr)
+    {
+        var first = (slmgr ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+        return first.Replace("(R)", "").Replace("®", "").Replace(",", "").TrimEnd(':').Trim();
+    }
+
     /// <summary>
     /// Lance slmgr.vbs avec cscript pour lire le texte au lieu de la fenêtre que slmgr ouvre d'habitude.
     /// Lecture seule : /xpr affiche seulement la date d'expiration de l'activation.
