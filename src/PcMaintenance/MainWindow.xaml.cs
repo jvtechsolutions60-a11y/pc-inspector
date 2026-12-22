@@ -25,6 +25,8 @@ public partial class MainWindow : Window
     private IReadOnlyList<WingetUpdate> _wingetUpdates = Array.Empty<WingetUpdate>();
     private string _updateUrl = Updater.ReleasesPage;
     private List<PcInspector.WindowsUpdateFailures.Failure> _failedUpdates = new();
+    // Réglages de l'onglet « Affichage et veille » : remis dans le rapport si la maintenance est lancée après.
+    private readonly List<(string Step, string Result)> _displaySteps = new();
 
     public MainWindow()
     {
@@ -186,6 +188,7 @@ public partial class MainWindow : Window
 
         SetRunning(true);
         _report.Begin();
+        foreach (var (step, result) in _displaySteps) _report.Step(step, result);
         _report.Compare("Mises à jour Windows en attente", WuValue.Text, before: true);
         _report.Compare("Logiciels à mettre à jour (winget)", WingetValue.Text, before: true);
         _report.Detail("Mises à jour Windows en échec avant l'intervention", _failedUpdates.Select(f => $"{f.Title} : {f.Attempts} échec(s), dernier le {f.Last:dd/MM/yyyy}, {f.Code} : {f.Meaning}"));
@@ -209,6 +212,12 @@ public partial class MainWindow : Window
 
         _ = RecordAfterAsync();
 
+        if (RebootCheck.IsChecked == true && !_stopRequested)
+        {
+            RestartSoon();
+            return;
+        }
+
         if (_rebootRequired || WindowsUpdate.IsRebootPending())
         {
             var answer = MessageBox.Show(this, "Un redémarrage est nécessaire pour finir les mises à jour.\n\nRedémarrer le PC maintenant ?",
@@ -216,6 +225,27 @@ public partial class MainWindow : Window
             if (answer == MessageBoxResult.Yes)
                 Process.Start(new ProcessStartInfo(PcInspector.AppPaths.SystemTool("shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true });
         }
+    }
+
+    /// <summary>Redémarrage automatique dans 20 secondes, annulable (shutdown /a) tant qu'il n'a pas commencé.</summary>
+    private void RestartSoon()
+    {
+        var shutdown = PcInspector.AppPaths.SystemTool("shutdown.exe");
+        Log("Redémarrage du PC dans 20 secondes.");
+        try
+        {
+            Process.Start(new ProcessStartInfo(shutdown, "/r /t 20 /c \"Maintenance JVTECH terminée : redémarrage pour finir les mises à jour.\"") { UseShellExecute = false, CreateNoWindow = true });
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Log("Redémarrage impossible : " + ex.Message + ". Redémarrer le PC à la main.");
+            return;
+        }
+        var answer = MessageBox.Show(this, "Maintenance terminée. Le PC redémarre dans 20 secondes.\n\nCliquer sur Annuler pour ne pas redémarrer.",
+            Title, MessageBoxButton.OKCancel, MessageBoxImage.Information, MessageBoxResult.OK);
+        if (answer != MessageBoxResult.Cancel) return;
+        var cancel = PcInspector.ProcessRunner.Run(shutdown, "/a", null, TimeSpan.FromSeconds(10));
+        Log(cancel.ExitCode == 0 ? "Redémarrage annulé." : "Annulation trop tardive : le redémarrage était déjà lancé.");
     }
 
     /// <summary>Relit l'état du PC et le note comme « Après » dans le rapport.</summary>
@@ -346,10 +376,12 @@ public partial class MainWindow : Window
             _rebootRequired = false;
         }
         StartButton.IsEnabled = !running;
+        DisplayButton.IsEnabled = !running;
         ReportButton.IsEnabled = !running;
         RestoreCheck.IsEnabled = !running;
         AdwCheck.IsEnabled = !running;
         PackCheck.IsEnabled = !running;
+        RebootCheck.IsEnabled = !running;
         PackList.IsEnabled = !running;
         StopButton.IsEnabled = running;
         StopButton.Content = "Arrêter après l'étape";
@@ -358,6 +390,60 @@ public partial class MainWindow : Window
         RefreshButton.IsEnabled = !running;
         WuCheck.IsEnabled = !running;
         WingetCheck.IsEnabled = !running;
+    }
+
+    // ---------- Onglet « Affichage et veille » ----------
+
+    private async void DisplayButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_running) return;
+        var checks = new[] { IconsCheck, ResolutionCheck, ScaleCheck, SleepCheck };
+        if (checks.All(c => c.IsChecked != true))
+        {
+            MessageBox.Show(this, "Cocher au moins un réglage.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        bool icons = IconsCheck.IsChecked == true, resolution = ResolutionCheck.IsChecked == true,
+            scale = ScaleCheck.IsChecked == true, sleep = SleepCheck.IsChecked == true;
+
+        SetRunning(true);
+        foreach (var c in checks) c.IsEnabled = false;
+        if (_report.IsEmpty) _report.Begin();
+        Log("--- Affichage et veille ---");
+        try
+        {
+            // La résolution d'abord : la mise à l'échelle recommandée par Windows dépend de la résolution.
+            if (resolution) await SafeStepAsync("Résolution de l'écran", async () =>
+            {
+                var lines = await Task.Run(() => PcMaintenance.Preparation.Display.MaxResolutions().ToList());
+                ShowDisplayStep(ResolutionStatus, "Résolution de l'écran", lines);
+            });
+            if (scale) await SafeStepAsync("Mise à l'échelle", async () =>
+                ShowDisplayStep(ScaleStatus, "Mise à l'échelle", await Task.Run(() => DisplayPower.ScaleTo100())));
+            if (sleep) await SafeStepAsync("Mise en veille", async () =>
+                ShowDisplayStep(SleepStatus, "Mise en veille", new List<string> { await Task.Run(() => DisplayPower.NoSleepOnMains()) }));
+            // Les icônes en dernier : l'Explorateur redémarre.
+            if (icons) await SafeStepAsync("Icônes du Bureau", async () =>
+                ShowDisplayStep(IconsStatus, "Icônes du Bureau", new List<string> { await Task.Run(() => DisplayPower.SmallDesktopIcons()) }));
+            Log("Affichage et veille : terminé.");
+        }
+        finally
+        {
+            _report.Finish();
+            foreach (var c in checks) c.IsEnabled = true;
+            SetRunning(false);
+        }
+    }
+
+    private void ShowDisplayStep(TextBlock status, string step, List<string> lines)
+    {
+        if (lines.Count == 0) lines.Add("Aucun écran trouvé.");
+        var text = string.Join(" ", lines);
+        status.Text = text;
+        foreach (var line in lines) Log(step + " : " + line);
+        _displaySteps.RemoveAll(s => s.Step == step);
+        _displaySteps.Add((step, text));
+        _report.Step(step, text);
     }
 
     // ---------- Nouvelles étapes ----------
