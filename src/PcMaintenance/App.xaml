@@ -11,13 +11,24 @@
             <!-- Cartes du résumé, côte à côte -->
             <Style x:Key="SummaryCard" TargetType="Border" BasedOn="{StaticResource Card}">
                 <Setter Property="Margin" Value="0,0,10,0"/>
-                <Setter Property="Padding" Value="14,10"/>
+                <Setter Property="Padding" Value="12,6"/>
             </Style>
-
             <!-- Texte sous chaque étape -->
             <Style x:Key="StepStatus" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
                 <Setter Property="Margin" Value="26,2,0,0"/>
             </Style>
+            <!-- Texte sous une étape, dans la grille à 3 colonnes : 2 lignes au plus, texte entier au survol -->
+            <Style x:Key="StepCellStatus" TargetType="TextBlock" BasedOn="{StaticResource StepStatus}">
+                <Setter Property="TextTrimming" Value="WordEllipsis"/>
+                <Setter Property="MaxHeight" Value="34"/>
+                <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            </Style>
+            <!-- Une seule ligne sous la valeur d'un cadre du résumé -->
+            <Style x:Key="SummaryDetail" TargetType="TextBlock" BasedOn="{StaticResource CardDetail}">
+                <Setter Property="TextWrapping" Value="NoWrap"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
+
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -45,8 +45,9 @@ internal sealed class WindowsUpdate
         for (var i = 0; i < count; i++)
         {
             var item = Get(updates, "Item", i)!;
-            if (withDrivers && Get(item, "BrowseOnly") is true && Convert.ToInt32(Get(item, "Type")) == SoftwareType) continue;
-            list.Add(new Update(item, Get(item, "Title")?.ToString() ?? "?"));
+            var type = Convert.ToInt32(Get(item, "Type"));
+            if (withDrivers && Get(item, "BrowseOnly") is true && type == SoftwareType) continue;
+            list.Add(new Update(item, Get(item, "Title")?.ToString() ?? "?", type != SoftwareType));
         }
         return list;
     }
@@ -110,5 +111,5 @@ internal sealed class WindowsUpdate
         }
     }
 
-    internal sealed record Update(object Com, string Title);
+    internal sealed record Update(object Com, string Title, bool IsDriver = false);
 }
