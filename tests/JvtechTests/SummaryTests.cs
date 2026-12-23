@@ -33,6 +33,17 @@ public class SummaryTests
         Assert.IsFalse(Battery.From(0, 8, 40)!.OnMains);
     }
 
+    [DataTestMethod]
+    [DataRow(18.4, "18 % d'usure", "Bonne", "OkBrush")]
+    [DataRow(-3.0, "0 % d'usure", "Bonne", "OkBrush")]          // capacité réelle au-dessus de la capacité d'origine
+    [DataRow(40.0, "40 % d'usure", "À remplacer bientôt", "WarningBrush")]
+    [DataRow(61.0, "61 % d'usure", "À remplacer", "DangerBrush")]
+    public void BatteryWear(double wear, string text, string verdict, string brush) =>
+        Assert.AreEqual((text, verdict, brush), Battery.Judge(wear));
+
+    [TestMethod]
+    public void BatteryWear_Unknown() => Assert.AreEqual("?", Battery.Judge(null).Text);
+
     private static readonly DateTime Now = new(2026, 12, 22, 19, 0, 0);
 
     [TestMethod]
