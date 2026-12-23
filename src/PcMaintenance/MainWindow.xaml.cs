@@ -182,15 +182,25 @@ public partial class MainWindow : Window
         ActivationCard.ToolTip = activation.Text;
     }
 
-    /// <summary>Cadre « Batterie » : seulement sur un portable, relu toutes les minutes.</summary>
-    private void ShowBattery()
+    /// <summary>
+    /// Cadre « Batterie » : seulement sur un portable. Il montre l'usure (capacité perdue depuis l'achat), avec les
+    /// mêmes seuils que PC Inspector : bonne sous 40 %, à remplacer bientôt de 40 à 60 %, à remplacer au-delà.
+    /// La charge du moment est rappelée en petit. Relu toutes les minutes.
+    /// </summary>
+    private async void ShowBattery()
     {
         var battery = Battery.Read();
         BatteryCard.Visibility = battery is null ? Visibility.Collapsed : Visibility.Visible;
         if (battery is null) return;
-        SetCard(BatteryValue, battery.Percent is { } p ? p + " %" : "?",
-            battery.Percent is null ? null : battery.Percent < 20 && !battery.OnMains ? "DangerBrush" : battery.Percent < 40 ? "WarningBrush" : "OkBrush");
-        BatteryDetail.Text = battery.OnMains ? "Sur secteur" : "Sur batterie : brancher le chargeur";
+        double? wear;
+        try { wear = await Task.Run(() => PcInspector.Collectors.BatteryCollector.WearPercent()); }
+        catch (Exception) { wear = null; }  // lecture WMI impossible : l'usure s'affiche « ? »
+        var (text, verdict, brush) = Battery.Judge(wear);
+        SetCard(BatteryValue, text, brush);
+        var charge = battery.Percent is { } p ? $"charge {p} %" : "charge ?";
+        BatteryDetail.Text = verdict + " · " + charge;
+        BatteryCard.ToolTip = (wear is null ? "Usure non lue par Windows." : $"Usure : {Math.Max(0, wear.Value):0} % de capacité perdue depuis l'achat.")
+            + "\n" + (battery.OnMains ? "Sur secteur" : "Sur batterie") + ", " + charge + ".";
     }
 
     private void ShowFreeSpace()
@@ -411,7 +421,7 @@ public partial class MainWindow : Window
     {
         if (StepControls(key) is null) return;
         StepMemory.Save(Environment.MachineName, key);
-        if (StepControls(key) is { } c) c.Check.Foreground = (Brush)FindResource("OkBrush");
+        if (StepControls(key) is { } c) { c.Check.Foreground = (Brush)FindResource("OkBrush"); c.Check.Tag = "done"; }
     }
 
     /// <summary>Au lancement : étapes faites ces 3 derniers jours en vert et décochées (on peut les recocher).</summary>
@@ -426,6 +436,7 @@ public partial class MainWindow : Window
         c.Check.IsChecked = false;
         var ok = (Brush)FindResource("OkBrush");
         c.Check.Foreground = ok;
+        c.Check.Tag = "done";  // case verte (style StepTile)
         c.Status.Foreground = ok;
         c.Status.Text = $"✓ Déjà fait le {when:dd/MM à HH:mm}. Recocher pour refaire.";
     }
