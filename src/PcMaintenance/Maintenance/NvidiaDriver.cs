@@ -100,20 +100,17 @@ internal static class NvidiaDriver
         var exe = Path.Combine(AppPaths.EnsureFolder(AppPaths.WorkFolder), $"nvidia-{offer.Version}.exe");
         try
         {
-            if (!(File.Exists(exe) && SignedByNvidia(exe)))
+            // Pris sur le NAS de l'atelier s'il y est déjà (environ 700 Mo de moins à télécharger), sinon téléchargé.
+            var (version, url) = (offer.Version, offer.DownloadUrl);
+            await NasReserve.GetAsync(exe, part =>
             {
-                var part = exe + ".part";
-                TryDelete(part);
-                log.Report($"Téléchargement du pilote {offer.Version} (environ 700 Mo)…");
-                await DownloadAsync(offer.DownloadUrl, part, log);
-                if (!SignedByNvidia(part))
-                {
-                    TryDelete(part);
-                    return new Result("Le fichier reçu n'est pas signé par NVIDIA : pilote non installé.", false);
-                }
-                TryDelete(exe);
-                File.Move(part, exe);
-            }
+                log.Report($"Téléchargement du pilote {version} (environ 700 Mo)…");
+                return DownloadAsync(url, part, log);
+            }, SignedByNvidia, log);
+        }
+        catch (InvalidDataException)
+        {
+            return new Result("Le fichier reçu n'est pas signé par NVIDIA : pilote non installé.", false);
         }
         catch (Exception ex) when (ex is WebException or IOException or UnauthorizedAccessException)
         {
@@ -207,27 +204,31 @@ internal static class NvidiaDriver
     private static async Task<Result> RunAppAsync(IProgress<string> log)
     {
         var installed = InstalledAppVersion();
-        if (installed is null) return new Result("NVIDIA App absente : rien à faire.", false);
+        // Absente : installée seulement s'il y a une carte NVIDIA (sinon l'installateur refuse).
+        if (installed is null && Read() is null) return new Result("Pas de carte NVIDIA : NVIDIA App non installée.", false);
         Offer? offer;
         try { offer = await FindLatestAppAsync(); }
         catch (Exception ex) when (ex is WebException or IOException)
         {
             return new Result("NVIDIA App : page NVIDIA injoignable (" + ex.Message + ").", false);
         }
-        if (offer is null) return new Result($"NVIDIA App {installed} : dernière version introuvable sur nvidia.com.", false);
-        log.Report($"NVIDIA App : installée {installed}, dernière {offer.Version}");
-        if (!IsNewerApp(offer.Version, installed)) return new Result($"NVIDIA App {installed} déjà à jour.", false);
+        if (offer is null) return new Result($"NVIDIA App {installed ?? "absente"} : dernière version introuvable sur nvidia.com.", false);
+        log.Report($"NVIDIA App : {(installed is null ? "absente" : "installée " + installed)}, dernière {offer.Version}");
+        if (installed is not null && !IsNewerApp(offer.Version, installed)) return new Result($"NVIDIA App {installed} déjà à jour.", false);
 
         var exe = Path.Combine(AppPaths.EnsureFolder(AppPaths.WorkFolder), $"nvidia-app-{offer.Version}.exe");
         try
         {
-            var part = exe + ".part";
-            TryDelete(part);
-            log.Report($"Téléchargement de NVIDIA App {offer.Version}…");
-            await DownloadAsync(offer.DownloadUrl, part, log);
-            if (!SignedByNvidia(part)) { TryDelete(part); return new Result("NVIDIA App : fichier reçu non signé par NVIDIA, pas installée.", false); }
-            TryDelete(exe);
-            File.Move(part, exe);
+            var (version, url) = (offer.Version, offer.DownloadUrl);
+            await NasReserve.GetAsync(exe, part =>
+            {
+                log.Report($"Téléchargement de NVIDIA App {version}…");
+                return DownloadAsync(url, part, log);
+            }, SignedByNvidia, log);
+        }
+        catch (InvalidDataException)
+        {
+            return new Result("NVIDIA App : fichier reçu non signé par NVIDIA, pas installée.", false);
         }
         catch (Exception ex) when (ex is WebException or IOException or UnauthorizedAccessException)
         {
@@ -235,7 +236,7 @@ internal static class NvidiaDriver
             return new Result("NVIDIA App : téléchargement impossible (" + ex.Message + ").", false);
         }
 
-        log.Report("Installation silencieuse de NVIDIA App…");
+        log.Report(installed is null ? "Installation silencieuse de NVIDIA App (absente du PC)…" : "Installation silencieuse de NVIDIA App…");
         var code = await Task.Run<int?>(() =>
         {
             try
@@ -248,7 +249,7 @@ internal static class NvidiaDriver
         TryDelete(exe);
         var after = InstalledAppVersion();
         return after is not null && !IsNewerApp(offer.Version, after)
-            ? new Result($"NVIDIA App {installed} → {after}.", true)
+            ? new Result(installed is null ? $"NVIDIA App {after} installée." : $"NVIDIA App {installed} → {after}.", true)
             : new Result($"NVIDIA App {offer.Version} : installation non confirmée (code {code?.ToString() ?? "?"}), à faire depuis l'application.", false);
     }
 

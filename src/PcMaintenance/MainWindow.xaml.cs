@@ -707,9 +707,9 @@ public partial class MainWindow : Window
             return;
         }
         GpuStatus.Text = GpuSummary(status);
-        GpuStatus.Foreground = (Brush)FindResource(status.DriverOutdated || status.AppOutdated ? "WarningBrush"
+        GpuStatus.Foreground = (Brush)FindResource(status.DriverOutdated || status.AppOutdated || status.AppInstalled is null ? "WarningBrush"
             : status.LatestDriver is null ? "MutedTextBrush" : "OkBrush");
-        if (!status.DriverOutdated && !status.AppOutdated) ShowIfDone("Gpu");
+        if (!status.DriverOutdated && !status.AppOutdated && status.AppInstalled is not null) ShowIfDone("Gpu");
     }
 
     internal static string GpuSummary(NvidiaDriver.Status s)
@@ -719,7 +719,7 @@ public partial class MainWindow : Window
             ? $"Pilote {installed} (dernière version introuvable sur nvidia.com)"
             : s.DriverOutdated ? $"Pilote {installed} : le {s.LatestDriver} est disponible, à cocher"
             : $"Pilote {installed} : à jour";
-        var app = s.AppInstalled is null ? "NVIDIA App absente"
+        var app = s.AppInstalled is null ? "NVIDIA App absente : installée si l'étape est cochée"
             : s.AppLatest is null ? $"NVIDIA App {s.AppInstalled}"
             : s.AppOutdated ? $"NVIDIA App {s.AppInstalled} : la {s.AppLatest} est disponible"
             : $"NVIDIA App {s.AppInstalled} : à jour";
