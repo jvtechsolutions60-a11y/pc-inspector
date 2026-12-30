@@ -107,45 +107,71 @@
                                 ToolTip="Titre et descriptif des composants, prêts à coller dans Leboncoin"/>
                     </StackPanel>
                     <StackPanel>
-                        <TextBlock Text="Étapes" Style="{StaticResource SectionTitle}"/>
-                        <!-- Étapes sur 3 colonnes : le journal garde la place en bas. Texte complet au survol. -->
-                        <UniformGrid Columns="3">
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="RestoreCheck" IsChecked="False" FontSize="14" Content="1. Créer un point de restauration"/>
-                            <TextBlock x:Name="RestoreStatus" Style="{StaticResource StepCellStatus}" Text="Pour pouvoir revenir en arrière si une étape pose problème."/>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="AdwCheck" IsChecked="True" FontSize="14" Content="2. Supprimer les adwares (AdwCleaner)"/>
-                            <TextBlock x:Name="AdwStatus" Style="{StaticResource StepCellStatus}" Text="Dernière version téléchargée chez Malwarebytes, nettoyage automatique, sans redémarrer."/>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="CleanCheck" IsChecked="True" FontSize="14" Content="3. Nettoyer et alléger le PC"/>
-                            <TextBlock x:Name="CleanStatus" Style="{StaticResource StepCellStatus}" Text="Temporaires, cache de Windows Update, nettoyage de disque, caches des navigateurs, raccourcis cassés, analyse Defender. Favoris, mots de passe, historique et sessions ne sont jamais touchés."/>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="RepairCheck" IsChecked="False" FontSize="14" Content="4. Réparer Windows (DISM + SFC)"/>
-                            <TextBlock x:Name="RepairStatus" Style="{StaticResource StepCellStatus}" Text="20 à 45 minutes. Répare les fichiers système abîmés (mises à jour qui échouent, plantages de Windows). Résultat expliqué dans le rapport."/>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="ManufacturerCheck" IsChecked="False" FontSize="14" Content="5. Pilotes du constructeur (Dell, HP, Lenovo)"/>
-                            <TextBlock x:Name="ManufacturerStatus" Style="{StaticResource StepCellStatus}" Text="Outil officiel de la marque (Dell Command | Update, HP Image Assistant, Lenovo System Update), installé avec winget. Pilotes et firmwares, sans le BIOS."/>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="GpuCheck" IsChecked="False" FontSize="14" Content="6. Pilote graphique NVIDIA et NVIDIA App"/>
-                            <TextBlock x:Name="GpuStatus" Style="{StaticResource StepCellStatus}" Text="Dernier pilote Game Ready de nvidia.com (environ 700 Mo), vérifié puis installé sans redémarrer. L'écran peut clignoter."/>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="WuCheck" IsChecked="True" FontSize="14" Content="7. Mises à jour Windows et pilotes"/>
-                            <TextBlock x:Name="WuStatus" Style="{StaticResource StepCellStatus}" Text="Mises à jour et pilotes proposés par Windows Update, installés un par un, sans redémarrer le PC."/>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="WingetCheck" IsChecked="True" FontSize="14" Content="8. Mettre à jour les logiciels (winget)"/>
-                            <TextBlock x:Name="WingetStatus" Style="{StaticResource StepCellStatus}" Text="Installation silencieuse : fermer les logiciels ouverts avant de lancer."/>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="PackCheck" IsChecked="False" FontSize="14" Content="9. Pack logiciels nouveau PC"/>
-                            <TextBlock x:Name="PackStatus" Style="{StaticResource StepCellStatus}" Text="Les logiciels cochés ci-dessous, installés avec winget (déjà installés : ignorés)."/>
-                            <Expander Header="Choisir les logiciels" Margin="20,2,0,0">
+                        <TextBlock Style="{StaticResource SectionTitle}"><Run Text="Étapes"/><Run Text="  cliquer n'importe où sur une case pour la cocher" FontSize="12" FontWeight="Normal" Foreground="{StaticResource MutedTextBrush}"/></TextBlock>
+                        <!-- Étapes en grandes cases sur 2 colonnes : un clic n'importe où sur la case la coche (maquette v2 du 23/12). -->
+                        <UniformGrid Columns="2">
+                            <CheckBox x:Name="RestoreCheck" IsChecked="False" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="1. Créer un point de restauration" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="RestoreStatus" Style="{StaticResource StepTileStatus}" Text="Pour pouvoir revenir en arrière si une étape pose problème."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="AdwCheck" IsChecked="True" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="2. Supprimer les adwares (AdwCleaner)" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="AdwStatus" Style="{StaticResource StepTileStatus}" Text="Dernière version téléchargée chez Malwarebytes, nettoyage automatique, sans redémarrer."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="CleanCheck" IsChecked="True" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="3. Nettoyer et alléger le PC" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="CleanStatus" Style="{StaticResource StepTileStatus}" Text="Temporaires, cache de Windows Update, nettoyage de disque, caches des navigateurs, raccourcis cassés, analyse Defender. Favoris, mots de passe, historique et sessions ne sont jamais touchés."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="RepairCheck" IsChecked="False" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="4. Réparer Windows (DISM + SFC)" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="RepairStatus" Style="{StaticResource StepTileStatus}" Text="20 à 45 minutes. Répare les fichiers système abîmés (mises à jour qui échouent, plantages de Windows). Résultat expliqué dans le rapport."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="ManufacturerCheck" IsChecked="False" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="5. Pilotes du constructeur (Dell, HP, Lenovo)" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="ManufacturerStatus" Style="{StaticResource StepTileStatus}" Text="Outil officiel de la marque (Dell Command | Update, HP Image Assistant, Lenovo System Update), installé avec winget. Pilotes et firmwares, sans le BIOS."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="GpuCheck" IsChecked="False" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="6. Pilote graphique NVIDIA et NVIDIA App" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="GpuStatus" Style="{StaticResource StepTileStatus}" Text="Dernier pilote Game Ready de nvidia.com (environ 700 Mo), vérifié puis installé sans redémarrer. L'écran peut clignoter."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="WuCheck" IsChecked="True" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="7. Mises à jour Windows et pilotes" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="WuStatus" Style="{StaticResource StepTileStatus}" Text="Mises à jour et pilotes proposés par Windows Update, installés un par un, sans redémarrer le PC."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="WingetCheck" IsChecked="True" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="8. Mettre à jour les logiciels (winget)" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="WingetStatus" Style="{StaticResource StepTileStatus}" Text="Installation silencieuse : fermer les logiciels ouverts avant de lancer."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="PackCheck" IsChecked="False" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="9. Pack logiciels nouveau PC" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="PackStatus" Style="{StaticResource StepTileStatus}" Text="Les logiciels cochés ci-dessous, installés avec winget (déjà installés : ignorés)."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <CheckBox x:Name="RebootCheck" IsChecked="True" Style="{StaticResource StepTile}">
+                                <StackPanel>
+                                    <TextBlock Text="Redémarrer à la fin (20 s)" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="RebootStatus" Style="{StaticResource StepTileStatus}" Text="Pour finir d'installer les mises à jour. Une fenêtre permet d'annuler pendant les 20 secondes. Pas de redémarrage si la maintenance est arrêtée."/>
+                                </StackPanel>
+                            </CheckBox>
+                        </UniformGrid>
+                        <Expander Header="Choisir les logiciels" Margin="0,4,0,0">
                             <StackPanel Margin="0,4,0,0">
                                 <WrapPanel x:Name="PackList"/>
                                 <TextBlock Margin="0,4,0,0">
@@ -153,12 +179,6 @@
                                 </TextBlock>
                             </StackPanel>
                         </Expander>
-                        </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
-                            <CheckBox x:Name="RebootCheck" IsChecked="True" FontSize="14" Content="Redémarrer à la fin (20 s)"/>
-                            <TextBlock x:Name="RebootStatus" Style="{StaticResource StepCellStatus}" Text="Pour finir d'installer les mises à jour. Une fenêtre permet d'annuler pendant les 20 secondes. Pas de redémarrage si la maintenance est arrêtée."/>
-                        </StackPanel>
-                        </UniformGrid>
                     </StackPanel>
                 </DockPanel>
             </Border>

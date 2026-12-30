@@ -15,6 +15,16 @@ internal static class Battery
     internal static State? From(byte acLine, byte flag, byte percent) =>
         flag == 128 || flag == 255 ? null : new State(percent <= 100 ? percent : null, acLine == 1);
 
+    /// <summary>Texte du cadre, avis et couleur selon l'usure (seuils de PC Inspector : 40 % et 60 %).</summary>
+    internal static (string Text, string Verdict, string? Brush) Judge(double? wear)
+    {
+        if (wear is not { } w) return ("?", "usure non lue", null);
+        var shown = $"{System.Math.Max(0, w):0} % d'usure";
+        return w >= 60 ? (shown, "À remplacer", "DangerBrush")
+            : w >= 40 ? (shown, "À remplacer bientôt", "WarningBrush")
+            : (shown, "Bonne", "OkBrush");
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct SystemPowerStatus
     {
